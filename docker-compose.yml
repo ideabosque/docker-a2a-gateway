@@ -137,7 +137,7 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - ${POSTGRES_DATA_PATH:-./postgres_data}:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_PATH:-postgres-data}:/var/lib/postgresql/data
       - ${POSTGRES_LOG_PATH:-./postgres_logs}:/var/log/postgresql
     command:
       - "postgres"
@@ -602,6 +602,7 @@ services:
 # when their respective profiles are active.
 
 volumes:
+  postgres-data:
   # OpenClaw config/agents/sessions (see the openclaw service's volumes).
   openclaw-data:
   # Goose agent config + server state, sessions db, and scoped workspace.

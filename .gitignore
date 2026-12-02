@@ -50,3 +50,4 @@ __pycache__/
 /compose.projects.local.yaml
 # Local pointer to the postgres recovery override (machine-specific paths).
 /compose.*.local.yaml
+/gateway.database.env

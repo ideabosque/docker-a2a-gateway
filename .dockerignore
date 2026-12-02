@@ -28,3 +28,4 @@ __pycache__/
 pi/node_modules
 pi/dist
 pi/*.tsbuildinfo
+/gateway.database.env

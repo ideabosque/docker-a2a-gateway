@@ -1749,3 +1749,17 @@ must exit successfully. Evidence is saved in
 Keep project-specific settings out of the shared gateway `.env`. Each installed project may supply its own Compose overlay and private runtime environment files, separating engine settings from agent credentials. A site-owned `compose.projects.local.yaml` can include this repository's base Compose file plus the chosen project overlays; select it with `COMPOSE_FILE=compose.projects.local.yaml` in the local gateway `.env`. The local manifest is Git-ignored and contains paths rather than credentials. All project setup commands must use the same complete deployment manifest when they manage a shared stack.
 
 The current Supplier Rating and Growth deployment follows this pattern. Their private `deployment/gateway.env` and `deployment/goose.env` files live in their respective Agent System projects. Shared authentication, infrastructure settings and optional source mount controls remain here. Source overlays remain optional; the generic `.env.example` leaves `PYTHONPATH` empty, while a configured local deployment may retain its required package paths.
+
+### Gateway-only database profiles
+
+The shared `.env` owns `PG_HOST`, `PG_PORT`, `PG_DB`, `PG_USER`, and
+`PG_PASSWORD`. Additional engine logins belong in `gateway.database.env`,
+which is ignored by Git and loaded only by the gateway service.
+Copy `gateway.database.env.example` and configure Growth's existing
+`IOG_DB_USER` and `IOG_DB_PASSWORD` there. Keep its restricted database role
+and `iog, public` search path; this does not create users or change grants.
+Remove duplicate credentials from project deployment env files.
+Do not put these credentials in the shared `.env`, which also reaches agents.
+`GATEWAY_DATABASE_ENV_FILE` in `.env` selects an alternative file path.
+The file is optional for deployments without additional engine profiles.
+Recreate the gateway after changing it; no image rebuild is required.

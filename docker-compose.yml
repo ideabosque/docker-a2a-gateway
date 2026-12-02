@@ -49,6 +49,9 @@ services:
     container_name: ${A2A_GATEWAY_CONTAINER_NAME:-a2a-gateway}
     env_file:
       - .env
+      - path: ${GATEWAY_DATABASE_ENV_FILE:-./gateway.database.env}
+        required: false
+        format: raw
     ports:
       # host:container — container bind port is GATEWAY_PORT
       - "${CONTAINER_PORT:-8765}:${GATEWAY_PORT:-8765}"

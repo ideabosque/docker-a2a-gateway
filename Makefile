@@ -1,8 +1,8 @@
 .PHONY: build up down logs gateway-logs status restart shell health clean rebuild dev \
         hermes-up hermes-down openclaw-up openclaw-down goose-up goose-down pi-up pi-down \
         goose-test goose-chat pi-test pi-chat omp-up omp-down omp-test omp-chat \
+        goose-actor-test \
         postgres-up postgres-down init
-
 # Overridable from the environment, e.g.
 #   A2A_GATEWAY_CONTAINER_NAME=my-gateway make shell
 #   CONTAINER_PORT=9000 make health
@@ -93,6 +93,11 @@ goose-down:
 # Live E2E suite against the running gateway + goose sibling
 goose-test:
 	python tests/goose/test_gateway_live.py
+
+# Authenticated actor-attribution E2E (two actors in one tenant + the same
+# actor identity in a second tenant; see docs/ACTOR_ATTRIBUTION_TESTING.md)
+goose-actor-test:
+	python tests/goose/test_actor_attribution_live.py
 
 # Interactive chatbot through the goose bridge (SSE streaming)
 goose-chat:

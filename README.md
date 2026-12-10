@@ -1320,7 +1320,7 @@ bare private-repo name — already satisfied above.
 | `make hermes-up` / `make hermes-down` | Start/stop the bundled Hermes sibling |
 | `make openclaw-up` / `make openclaw-down` | Start/stop the bundled OpenClaw sibling |
 | `make goose-up` / `make goose-down` | Start/stop the bundled goose sibling |
-| `make goose-test` | Run the goose live E2E suite (`tests/goose/test_gateway_live.py`) |
+| `make goose-actor-test` | Authenticated actor-attribution E2E (`tests/goose/test_actor_attribution_live.py`) — two actors in one tenant + the same actor identity in a second tenant |
 | `make goose-chat` | Interactive chatbot through the goose bridge (`tests/goose/test_chatbot.py`) |
 | `make pi-up` / `make pi-down` | Start/stop the bundled pi sidecar sibling |
 | `make pi-test` | Run the pi live E2E suite (`tests/pi/test_gateway_live.py`) |
@@ -1386,7 +1386,7 @@ pip install requests
 | [tests/goose/test_hello.py](tests/goose/test_hello.py) | goose | smoke | Non-streaming `message/send`, prints the reply |
 | [tests/goose/test_hello_sse.py](tests/goose/test_hello_sse.py) | goose | smoke | One prompt streamed back over SSE |
 | [tests/goose/test_gateway_live.py](tests/goose/test_gateway_live.py) | goose | E2E suite | Same nine steps as the Hermes suite; step 01 probes goose with an ACP `initialize` on `/acp` |
-| [tests/goose/test_sse_live.py](tests/goose/test_sse_live.py) | goose | E2E suite | 7 checks: the six Hermes SSE checks plus a direct ACP streaming check against `goose serve` |
+| [tests/goose/test_actor_attribution_live.py](tests/goose/test_actor_attribution_live.py) | goose | E2E suite | Authenticated actor-attribution: two actors in one tenant + the same actor identity in a second tenant; own-conversation discovery, transcript scoping, spoofing/foreign-actor denials, tenant isolation ([docs/ACTOR_ATTRIBUTION_TESTING.md](docs/ACTOR_ATTRIBUTION_TESTING.md)) |
 | [tests/goose/test_chatbot.py](tests/goose/test_chatbot.py) | goose | interactive | REPL against the A2A surface with live SSE streaming |
 | [tests/pi/test_hello.py](tests/pi/test_hello.py) | pi | smoke | Non-streaming hello through the pi bridge |
 | [tests/pi/test_hello_sse.py](tests/pi/test_hello_sse.py) | pi | smoke | One-shot streamed hello |

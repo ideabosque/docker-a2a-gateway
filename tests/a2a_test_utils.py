@@ -86,7 +86,8 @@ def _b64url(data: bytes) -> str:
 
 
 def mint_jwt(secret: str, algorithm: str = "HS256",
-             username: str = "a2a-test", role: str = "admin") -> str:
+             username: str = "a2a-test", role: str = "admin",
+             actor_id: Optional[str] = None) -> str:
     """Mint an HS256 JWT with stdlib HMAC (no jose/pendulum needed)."""
     header = {"alg": algorithm, "typ": "JWT"}
     payload = {
@@ -95,6 +96,14 @@ def mint_jwt(secret: str, algorithm: str = "HS256",
         "perm": True,
         "iat": int(time.time()),
     }
+    if actor_id:
+        # Trusted-actor claims the A2A plugin reads back (gateway context:
+        # user_id, falling back to user.sub). Include BOTH so the plugin's
+        # fallback order cannot produce an unattributed identity. The legacy
+        # anonymous shape (no user_id / no sub) is unchanged when actor_id is
+        # None — existing scripts keep their behavior.
+        payload["user_id"] = actor_id
+        payload["sub"] = actor_id
     seg_h = _b64url(json.dumps(header, separators=(",", ":")).encode())
     seg_p = _b64url(json.dumps(payload, separators=(",", ":")).encode())
     signing_input = f"{seg_h}.{seg_p}".encode()
@@ -103,7 +112,8 @@ def mint_jwt(secret: str, algorithm: str = "HS256",
 
 
 def resolve_token(env: Dict[str, str], explicit: Optional[str] = None,
-                  username: str = "a2a-test") -> str:
+                  username: str = "a2a-test",
+                  actor_id: Optional[str] = None) -> str:
     """Token priority: explicit arg -> ADMIN_STATIC_TOKEN -> minted JWT."""
     if explicit:
         return explicit
@@ -116,7 +126,7 @@ def resolve_token(env: Dict[str, str], explicit: Optional[str] = None,
         print(f"{R}JWT_ALGORITHM={algo} not supported by stdlib mint; "
               f"pass --token or set ADMIN_STATIC_TOKEN.{RST}")
         sys.exit(2)
-    return mint_jwt(secret, algo, username=username)
+    return mint_jwt(secret, algo, username=username, actor_id=actor_id)
 
 
 # ---------------------------------------------------------------------------
@@ -745,6 +755,26 @@ def send_a2a(gateway_url: str, token: str, endpoint_id: str, part_id: str,
         timeout=timeout,
     )
 
+
+
+def a2a_graphql(gateway_url: str, token: str, endpoint_id: str, part_id: str,
+                query: str, variables: Optional[Dict[str, Any]] = None,
+                timeout: int = 60) -> requests.Response:
+    """POST a GraphQL query to /{endpoint_id}/a2a_core_graphql.
+
+    That is the actual registered route of dispatch_a2a_graphql (see
+    addons/a2a_protocol_plugin.yaml) — new plugin queries (e.g.
+    a2aActorConversations) are served through it too.
+    """
+    body: Dict[str, Any] = {"query": query}
+    if variables:
+        body["variables"] = variables
+    return requests.post(
+        f"{gateway_url}/{endpoint_id}/a2a_core_graphql",
+        json=body,
+        headers=a2a_headers(token, part_id),
+        timeout=timeout,
+    )
 
 def message_send_params(text: str, agent_uuid: str, task_id: str,
                          task_type: str = "a2a_test",
@@ -1614,7 +1644,7 @@ __all__ = [
     "health_ok", "openclaw_models_ok", "openclaw_chat_ok", "goose_acp_ok",
     "pi_sidecar_ok", "omp_sidecar_ok", "banyanos_gateway_ok", "banyanos_graphql_ok",
     "banyanos_login", "banyanos_ws_ok",
-    "a2a_headers", "send_a2a", "message_send_params",
+    "a2a_headers", "send_a2a", "message_send_params", "a2a_graphql",
     "unwrap_response", "extract_text", "extract_state", "jsonrpc_error",
     "is_reasoning_artifact", "StreamSections",
     # Long-running task harness

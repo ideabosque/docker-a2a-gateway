@@ -1689,17 +1689,23 @@ rebuild. Data and log mounts are unchanged. Empty PYTHONPATH disables source imp
 
 ### Existing local framework fixes
 
-For local scheduler/auth development, place the framework checkouts under
-`SILVAENGINE_SRC` and select them in the colon-separated `PYTHONPATH`:
+For local framework development, place the checkouts under `SILVAENGINE_SRC`.
+Include the matching daemon alongside the A2A plugin so the gateway can import
+`silvaengine_daemon.async_runtime` when it initializes the SDK.
 
 ```dotenv
-PYTHONPATH=/app/extra_modules/supplier_rating_engine:/app/src/a2a_protocol_plugin:/app/src/silvaengine_gateway
+PYTHONPATH=/app/src/silvaengine_daemon:/app/extra_modules/supplier_rating_engine:/app/src/a2a_protocol_plugin:/app/src/silvaengine_gateway
 ```
 
 These mounts preserve local source fixes across image rebuilds; changes made only
 inside a running container do not survive recreation. The local checkouts must
 contain the required fixes. Omit the framework paths from `PYTHONPATH` to use the
 framework packages installed in the image.
+
+To enable asynchronous execution for Goose alone, set `A2A_ASYNC_TASKS_ENABLED=true`
+and `A2A_ASYNC_AGENT_ALLOWLIST=a2a-goose-agent` in `.env`. Recreate the gateway
+with `docker compose up -d --no-deps --force-recreate a2a-gateway`. Verify an
+authenticated `tasks/get` request because `/health` alone does not exercise the SDK.
 
 ### BanyanOS bridge testing
 

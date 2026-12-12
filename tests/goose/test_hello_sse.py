@@ -43,11 +43,12 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from a2a_test_utils import (
-    B, C, D, G, R, Y, RST,
+    B, C, D, R, Y, RST,
     is_reasoning_artifact, StreamSections,
     extract_text, jsonrpc_error, load_env, resolve_config,
-    health_ok, message_send_params, send_a2a, unwrap_response,
+    health_ok, message_send_params, send_a2a, unwrap_response, resolve_token,
 )
+from chatbot_stream import auto_wait_enabled
 
 __author__ = "bibow"
 
@@ -71,13 +72,14 @@ class SSEListener:
         self._turn = 0
         self._active_turn = -1
 
-    def start(self):
+    def start(self, agent_id=None):
         def _listen():
             active_turn = -1
             local_text = ""
             try:
                 r = requests.get(
                     f"{self.gateway_url}/{self.endpoint_id}/a2a_sse",
+                    params={"agent_id": agent_id, "message_id": self.current_task_id} if agent_id else None,
                     headers={
                         "Authorization": f"Bearer {self.token}",
                         "Part-Id": self.part_id,
@@ -103,9 +105,11 @@ class SSEListener:
                         except json.JSONDecodeError:
                             continue
                         etype = event.get("type", event.get("event", ""))
+                        if agent_id and event.get("message_id") != self.current_task_id:
+                            continue
                         if etype == "task_artifact":
                             tid = event.get("task_id", "")
-                            if tid == "streaming-task" or tid == self.current_task_id:
+                            if agent_id or tid == "streaming-task" or tid == self.current_task_id:
                                 if self._active_turn != active_turn:
                                     active_turn = self._active_turn
                                     local_text = ""
@@ -116,7 +120,7 @@ class SSEListener:
                                     text = artifact["text"]
                                     if is_reasoning_artifact(artifact):
                                         self.sections.reasoning_chunk(text)
-                                    elif local_text and (
+                                    elif not agent_id and local_text and (
                                         text == local_text
                                         or text.startswith(local_text)
                                         or local_text.startswith(text)
@@ -181,7 +185,7 @@ def main():
         bridge="goose",
         gateway_url=args.gateway_url,
         goose_url=args.goose_url,
-        token=args.token,
+        token=resolve_token(env, args.token, actor_id="goose-hello-" + uuid.uuid4().hex),
         endpoint_id=args.endpoint_id,
         part_id=args.part_id,
         agent_uuid=args.agent_uuid,
@@ -205,10 +209,9 @@ def main():
 
     sse = SSEListener(cfg["gateway_url"], cfg["token"],
                       cfg["endpoint_id"], cfg["part_id"])
-    sse.start()
-
-    task_id = f"hello-{uuid.uuid4().hex[:8]}"
+    task_id = f"hello-{uuid.uuid4().hex}"
     sse.set_task(task_id)
+    sse.start(cfg["agent_uuid"] if auto_wait_enabled(env, cfg["agent_uuid"]) else None)
 
     print(f"\n{B}Agent>{RST} ", end="", flush=True)
     params = message_send_params(
@@ -216,6 +219,7 @@ def main():
         task_type="goose_hello_sse", stream=True,
         show_reasoning=False if args.hide_reasoning else None,
     )
+    params["message"]["messageId"] = task_id
     r = send_a2a(
         cfg["gateway_url"], cfg["token"], cfg["endpoint_id"], cfg["part_id"],
         "message/send", params, request_id=f"hello-{task_id}",

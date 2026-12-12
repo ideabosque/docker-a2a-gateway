@@ -77,6 +77,21 @@ class ChatbotStreamTests(unittest.TestCase):
         self.assertFalse(self.listener.done.is_set())
         self.assertEqual(self.output.getvalue(), "")
 
+    def test_scoped_stream_tracks_persisted_id_and_repeated_deltas(self):
+        self.listener.scoped = True
+        event = {"type": "task_artifact", "message_id": "original-task",
+                 "task_id": "a2a-async-real", "artifact": {"text": "ha"}}
+        self.listener.handle_event(dict(event, message_id="unrelated"))
+        self.listener.handle_event(event)
+        self.listener.handle_event(event)
+        self.listener.handle_event(dict(event, task_id="another-task"))
+        self.assertEqual(self.listener.full_text, "haha")
+        self.listener.handle_event(dict(event, type="task_permission", details={}))
+        permission = self.listener.permissions.get_nowait()
+        self.assertEqual(permission["task_id"], "a2a-async-real")
+        self.listener.handle_event(dict(event, type="task_status", state="completed"))
+        self.assertTrue(self.listener.done.is_set())
+
     def test_approval_wire_format_uses_original_task_and_boolean(self):
         response = Mock()
         response.json.return_value = {"result": {"parts": [{"text": "Approval granted"}]}}

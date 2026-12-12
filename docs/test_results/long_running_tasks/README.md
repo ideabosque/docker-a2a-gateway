@@ -10,6 +10,7 @@ This directory holds the machine-readable reports produced by
 | `README.md` | this description of the report shape |
 | `<suite>-<YYYYmmdd-HHMMSS>.json` | one report per runner invocation |
 | `live-<bridge>-<response-mode>.json` | the raw scenario records of a live bridge run (intermediate artifact of the runner) |
+| `goose-auto-threshold-<YYYYmmdd-HHMMSS>.json` | sanitized quick-chat, explicit immediate return, and automatic handoff results |
 
 ## Report shape
 
@@ -74,8 +75,31 @@ This directory holds the machine-readable reports produced by
   requirement never counts as a pass, and it makes `coverage_complete`
   `false` so an incomplete run can never be read as full coverage.
 
-Known gaps in the current build (see
-`docs/LONG_RUNNING_TASKS_TEST_PLAN.md`):
+## Goose automatic handoff
+
+Set `A2A_ASYNC_TASKS_ENABLED=true`, `A2A_ASYNC_AGENT_ALLOWLIST=a2a-goose-agent`
+and `A2A_ASYNC_AUTO_WAIT_SECONDS=15` in the gateway `.env`. Recreate the
+gateway and run `python tests/goose/test_auto_wait_threshold.py`. The script
+reads the threshold from `.env`. Use `--threshold-seconds` to match a
+different running gateway.
+
+The script checks a fast Message against its stored result, verifies an
+explicit immediate submission, and polls a long Task after the wait expires.
+It approves only the expected sleep command and checks for `WORKING` after
+approval. The final snapshot must remain stable on a second read.
+These reports use `scenarios.quick`, `scenarios.reasoning`,
+`scenarios.immediate`, and `scenarios.long` with timings in seconds.
+The `sse` records compare live deltas with saved results, including the
+reasoning visibility setting. The long run counts events after handoff,
+opens another stream by task ID, and checks isolation with a second actor
+when distinct local test tokens are available. A null isolation result means
+the second identity could not be tested. No answer or reasoning text is logged.
+
+## Historical results
+
+Earlier runs of `docs/LONG_RUNNING_TASKS_TEST_PLAN.md` recorded these gaps.
+Run `python tests/goose/test_auto_wait_threshold.py` to check the current
+Goose handoff and approval behavior. Generated reports stay local.
 
 * `configuration.returnImmediately` is a no-op: the request blocks and
   answers with the legacy direct-Message profile instead of a persisted,

@@ -9,6 +9,16 @@ import requests
 from a2a_test_utils import R, Y, RST, StreamSections, is_reasoning_artifact
 
 
+def auto_wait_enabled(env, agent_id):
+    return (
+        env.get("A2A_ASYNC_TASKS_ENABLED", "").lower() in ("true", "yes", "on", "1")
+        and float(env.get("A2A_ASYNC_AUTO_WAIT_SECONDS", "0")) > 0
+        and agent_id in {
+            item.strip() for item in env.get("A2A_ASYNC_AGENT_ALLOWLIST", "").split(",")
+        }
+    )
+
+
 class SSEListener:
     def __init__(self, gateway_url, token, endpoint_id, part_id):
         self.gateway_url = gateway_url
@@ -24,13 +34,21 @@ class SSEListener:
         self.permissions = queue.Queue()
         self.ready = threading.Event()
         self.connected = False
+        self.scoped = False
+        self.server_task_id = None
 
     def handle_event(self, event):
         if not isinstance(event, dict) or self.current_task_id is None:
             return
         # Status and permission events must be scoped just like text chunks.
         tid = event.get("task_id", event.get("taskId"))
-        if tid not in (self.current_task_id, "streaming-task"):
+        if self.scoped:
+            if not tid or event.get("message_id") != self.current_task_id:
+                return
+            if self.server_task_id and self.server_task_id != tid:
+                return
+            self.server_task_id = tid
+        elif tid not in (self.current_task_id, "streaming-task"):
             return
         etype = event.get("type", event.get("event", ""))
         if etype == "task_permission":
@@ -41,6 +59,9 @@ class SSEListener:
             if text:
                 if is_reasoning_artifact(artifact):
                     self.sections.reasoning_chunk(text)
+                elif self.scoped:
+                    self.sections.response_chunk(text)
+                    self.full_text += text
                 elif self.full_text and text.startswith(self.full_text):
                     delta = text[len(self.full_text):]
                     self.sections.response_chunk(delta)
@@ -64,11 +85,15 @@ class SSEListener:
                   flush=True)
             self.done.set()
 
-    def start(self):
+    def start(self, *, agent_id=None):
+        self.scoped = bool(agent_id)
+        selector = {"message_id": self.current_task_id, "agent_id": agent_id} if agent_id else None
+
         def listen():
             try:
                 with requests.get(
                     f"{self.gateway_url}/{self.endpoint_id}/a2a_sse",
+                    params=selector,
                     headers={"Authorization": f"Bearer {self.token}",
                              "Part-Id": self.part_id, "Accept": "text/event-stream"},
                     stream=True, timeout=(10, 300),
@@ -100,6 +125,7 @@ class SSEListener:
 
     def set_task(self, task_id):
         self.current_task_id = task_id
+        self.server_task_id = None
         self.full_text = ""
         self.sections.reset()
         self.done.clear()

@@ -52,8 +52,9 @@ from a2a_test_utils import (
     is_reasoning_artifact, StreamSections,
     extract_text, jsonrpc_error, load_env, resolve_config,
     health_ok, message_send_params, send_a2a, unwrap_response,
-    goose_acp_ok,
+    goose_acp_ok, resolve_token, poll_task,
 )
+from chatbot_stream import auto_wait_enabled
 
 __author__ = "bibow"
 
@@ -83,13 +84,14 @@ class SSEListener:
         self._turn = 0
         self._active_turn = -1
 
-    def start(self):
+    def start(self, agent_id=None):
         def _listen():
             active_turn = -1
             local_text = ""
             try:
                 r = requests.get(
                     f"{self.gateway_url}/{self.endpoint_id}/a2a_sse",
+                    params={"agent_id": agent_id, "message_id": self.current_task_id} if agent_id else None,
                     headers={
                         "Authorization": f"Bearer {self.token}",
                         "Part-Id": self.part_id,
@@ -116,9 +118,11 @@ class SSEListener:
                         except json.JSONDecodeError:
                             continue
                         etype = event.get("type", event.get("event", ""))
+                        if agent_id and event.get("message_id") != self.current_task_id:
+                            continue
                         if etype == "task_artifact":
                             tid = event.get("task_id", "")
-                            if tid == "streaming-task" or tid == self.current_task_id:
+                            if agent_id or tid == "streaming-task" or tid == self.current_task_id:
                                 if self._active_turn != active_turn:
                                     active_turn = self._active_turn
                                     local_text = ""
@@ -129,13 +133,14 @@ class SSEListener:
                                     text = artifact["text"]
                                     if is_reasoning_artifact(artifact):
                                         self.sections.reasoning_chunk(text)
-                                    elif local_text and (
+                                    elif not agent_id and local_text and (
                                         text == local_text
                                         or text.startswith(local_text)
                                         or local_text.startswith(text)
                                     ):
                                         pass  # accumulated / duplicate chunk
                                     else:
+                                        self.chunks_seen += 1
                                         self.sections.response_chunk(text)
                                         local_text += text
                                         self.full_text = local_text
@@ -217,7 +222,7 @@ def main():
         bridge="goose",
         gateway_url=args.gateway_url,
         goose_url=args.goose_url,
-        token=args.token,
+        token=resolve_token(env, args.token, actor_id="goose-live-" + uuid.uuid4().hex),
         endpoint_id=args.endpoint_id,
         part_id=args.part_id,
         agent_uuid=args.agent_uuid,
@@ -246,21 +251,22 @@ def main():
     # Start SSE listener
     sse = SSEListener(cfg["gateway_url"], cfg["token"],
                       cfg["endpoint_id"], cfg["part_id"])
-    sse.start()
+    task_id = f"sse-{uuid.uuid4().hex}"
+    sse.set_task(task_id)
+    sse.start(cfg["agent_uuid"] if auto_wait_enabled(env, cfg["agent_uuid"]) else None)
 
     _section("03 — SSE listener connect")
     _record("GET /a2a_sse connected", sse.connected,
             f"http={sse.connect_status}")
 
     _section("04 — Streaming message/send -> live token chunks")
-    task_id = f"sse-{uuid.uuid4().hex[:8]}"
-    sse.set_task(task_id)
     print(f"{B}Agent>{RST} ", end="", flush=True)
     params = message_send_params(
         args.prompt, cfg["agent_uuid"], task_id,
         task_type="goose_sse_live", stream=True,
         show_reasoning=False if args.hide_reasoning else None,
     )
+    params["message"]["messageId"] = task_id
     r = send_a2a(
         cfg["gateway_url"], cfg["token"], cfg["endpoint_id"], cfg["part_id"],
         "message/send", params, request_id=f"sse-{task_id}", timeout=240,
@@ -284,6 +290,13 @@ def main():
     body = unwrap_response(r)
     err = jsonrpc_error(body)
     http_reply = extract_text(body)
+    server_id = (body.get("result") or {}).get("id", "")
+    if server_id.startswith("a2a-async-"):
+        saved = poll_task(
+            cfg["gateway_url"], cfg["token"], cfg["endpoint_id"], cfg["part_id"],
+            server_id, timeout=10,
+        )
+        http_reply = saved.output if saved.state == "completed" else ""
     if err:
         _record("HTTP response", False, f"error={err}")
     else:

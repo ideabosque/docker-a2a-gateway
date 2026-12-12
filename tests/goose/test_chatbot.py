@@ -10,9 +10,8 @@ pipeline:
     You (stdin)
       -> POST /{endpoint_id}/a2a  (message/send)
       -> SilvaEngine Gateway -> A2ADaemonExecutor -> Phase 10 bridge
-      -> GooseAgentHandler -> goose serve (POST /v1/chat/completions
-         with stream:true -> SSE)
-      -> Token chunks broadcast to SSE stream
+    -> GooseAgentHandler -> goose serve over ACP
+    -> A private SSE stream per turn when automatic handoff is enabled
       -> Printed here in real-time
 
 This script is a standalone examination harness for the A2A gateway image:
@@ -50,7 +49,6 @@ if hasattr(_sys.stdout, "reconfigure"):
     _sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 import argparse
-import json
 import sys
 import uuid
 from pathlib import Path
@@ -63,7 +61,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from a2a_test_utils import (
     B, C, D, G, R, Y, RST,
     load_env, resolve_token, resolve_config,
-    health_ok, goose_acp_ok,
+    health_ok, goose_acp_ok, poll_task, unwrap_response, A2AEnvelopeError,
 )
 
 __author__ = "bibow"
@@ -72,7 +70,7 @@ __author__ = "bibow"
 # ---------------------------------------------------------------------------
 # SSE listener
 # ---------------------------------------------------------------------------
-from chatbot_stream import SSEListener, interactive_request
+from chatbot_stream import SSEListener, auto_wait_enabled, interactive_request
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +101,7 @@ def send_message(gateway_url, token, endpoint_id, part_id, text, task_id,
         "jsonrpc": "2.0",
         "method": "message/send",
         "params": {
-            "message": {"role": "ROLE_USER", "parts": parts},
+            "message": {"role": "ROLE_USER", "messageId": task_id, "parts": parts},
             "metadata": metadata,
         },
         "id": f"chat-{task_id}",
@@ -168,7 +166,7 @@ def main():
         bridge="goose",
         gateway_url=args.gateway_url,
         goose_url=args.goose_url,
-        token=args.token,
+        token=resolve_token(env, args.token, actor_id="goose-chat-" + uuid.uuid4().hex),
         endpoint_id=args.endpoint_id,
         part_id=args.part_id,
         agent_uuid=args.agent_uuid,
@@ -194,7 +192,10 @@ def main():
     print()
 
     sse = None
-    if not args.no_sse:
+    scoped = not args.no_sse and auto_wait_enabled(env, cfg["agent_uuid"])
+    if scoped:
+        print(f"{D}Opening a private event stream for each turn.{RST}")
+    elif not args.no_sse:
         sse = SSEListener(cfg["gateway_url"], cfg["token"],
                           cfg["endpoint_id"], cfg["part_id"])
         sse.start()
@@ -228,14 +229,22 @@ def main():
             continue
 
         turn += 1
-        task_id = f"chat-{uuid.uuid4().hex[:8]}"
+        task_id = f"chat-{uuid.uuid4().hex}"
+        if scoped:
+            sse = SSEListener(cfg["gateway_url"], cfg["token"],
+                              cfg["endpoint_id"], cfg["part_id"])
         if sse:
             sse.set_task(task_id)
+            if scoped:
+                sse.start(agent_id=cfg["agent_uuid"])
+                if not sse.connected:
+                    print(f"{R}Task stream unavailable. Check the token's user_id or sub.{RST}")
+                    return
 
         print(f"{B}Agent>{RST} ", end="", flush=True)
 
-        try:
-            r = interactive_request(lambda: send_message(
+        def send_turn():
+            response = send_message(
                 cfg["gateway_url"], cfg["token"], cfg["endpoint_id"], cfg["part_id"],
                 user_input, task_id,
                 agent_uuid=cfg["agent_uuid"],
@@ -243,17 +252,44 @@ def main():
                 conversation_history=conversation_history if conversation_history else None,
                 thread_uuid=thread_uuid,
                 show_reasoning=False if args.hide_reasoning else None,
-            ), sse)
-        except requests.RequestException as exc:
+            )
+            result = unwrap_response(response).get("result") or {}
+            server_id = result.get("id", "")
+            if not server_id.startswith("a2a-async-") or "status" not in result:
+                return response, ""
+            print(f"\n{D}Following task {server_id}{RST}", flush=True)
+            observed = poll_task(
+                cfg["gateway_url"], cfg["token"], cfg["endpoint_id"], cfg["part_id"],
+                server_id, timeout=float(env.get("A2A_TASK_EXECUTION_TIMEOUT", "600")),
+            )
+            if observed.state != "completed":
+                raise A2AEnvelopeError(f"Task {server_id} ended with {observed.state or 'timeout'}")
+            return response, observed.output
+
+        try:
+            r, saved_text = interactive_request(send_turn, sse)
+            if scoped:
+                sse.done.wait(1)
+        except (requests.RequestException, A2AEnvelopeError) as exc:
             print(f"\n{R}Request failed: {exc}{RST}")
             if sse:
                 sse.sections.close()
             continue
+        finally:
+            if scoped:
+                sse.stop_listening()
 
         streamed_text = ""
         if sse:
             sse.sections.close()
             streamed_text = sse.full_text
+
+        if scoped or saved_text:
+            final_text = saved_text or extract_text_from_response(unwrap_response(r))
+            if final_text and final_text != streamed_text:
+                if streamed_text:
+                    print(final_text.removeprefix(streamed_text))
+                streamed_text = final_text
 
         if not streamed_text:
             try:

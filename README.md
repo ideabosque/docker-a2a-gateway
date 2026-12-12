@@ -1707,6 +1707,43 @@ and `A2A_ASYNC_AGENT_ALLOWLIST=a2a-goose-agent` in `.env`. Recreate the gateway
 with `docker compose up -d --no-deps --force-recreate a2a-gateway`. Verify an
 authenticated `tasks/get` request because `/health` alone does not exercise the SDK.
 
+For automatic handoff, also set `A2A_ASYNC_AUTO_WAIT_SECONDS=15` before
+recreating the gateway. New Goose `message/send` requests start one persisted
+task. A quick success returns a Message. After 15 seconds the client receives
+the Task and can follow its `id` with `tasks/get`. An explicit
+`configuration.returnImmediately=true` skips the wait. Zero disables automatic
+handoff. Keep the wait shorter than the client timeout and leave enough of the
+execution budget for work to continue after handoff.
+
+Run `python tests/goose/test_auto_wait_threshold.py` to check quick chat,
+explicit immediate return, and a long chat with a bounded sleep. The script
+uses the threshold from `.env` and approves only the requested sleep command.
+It writes a sanitized JSON report in `docs/test_results/long_running_tasks/`.
+
+### Live Goose chat across handoff
+
+Run `python tests/goose/test_chatbot.py` with the same `.env` as the
+gateway. With automatic handoff enabled the client subscribes before each
+turn, handles permission prompts during the wait and after handoff, and
+uses `tasks/get` to recover the final answer. `--hide-reasoning` suppresses
+reasoning. The local test client includes a user ID in its generated token.
+Externally supplied tokens need an authenticated `user_id` or `sub`.
+
+For a custom client, use the same bearer token and `Part-Id` on both calls.
+Open `GET /{endpoint_id}/a2a_sse?message_id={messageId}&agent_id={agentId}`
+before `message/send`, wait for `connected`, then send that `messageId`
+and agent with `metadata.stream=true`. Keep the connection open when
+the HTTP request returns. To join a running task, use
+`GET /{endpoint_id}/a2a_sse?task_id={returnedTaskId}`. The stream sends
+new deltas only. Append `task_artifact` text to the answer, handling
+`artifact.metadata.data_format=reasoning` separately. Send permission
+decisions using the server's `task_id`. On `stream_gap`, disconnect, or
+terminal `task_status`, use `tasks/get` to replace the displayed snapshot.
+
+This requires matching gateway, daemon and plugin sources in the same
+worker process. Scoped events never enter the shared replay history.
+The unfiltered SSE route remains available for legacy requests.
+
 ### BanyanOS bridge testing
 
 Run `docker-banyanos-gateway` separately. Set `BANYANOS_GRAPHQL_URL` and

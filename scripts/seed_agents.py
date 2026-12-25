@@ -122,6 +122,15 @@ AGENTS = [
 ]
 
 
+if os.environ.get("A2A_CLAUDE_CODE_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
+    claude_id = os.environ.get("A2A_CLAUDE_CODE_AGENT_UUID") or "a2a-claude-code-agent"
+    if any(agent["agentId"] == claude_id for agent in AGENTS):
+        raise ValueError("Claude Code requires a unique agent ID")
+    AGENTS.append({
+        "agentId": claude_id, "agentName": "Claude Code Agent",
+        "metadata": {"agent_type": "claude_code"},
+    })
+
 if os.environ.get("A2A_CODEX_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
     codex_id = os.environ.get("A2A_CODEX_AGENT_UUID") or "a2a-codex-agent"
     if any(agent["agentId"] == codex_id for agent in AGENTS):

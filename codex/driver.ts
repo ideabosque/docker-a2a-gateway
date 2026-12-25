@@ -58,13 +58,15 @@ export class Answer {
 
 export type Turn = {
   home: string; thread: string | null; message: string; signal: AbortSignal;
-  save: (thread: string) => void; output: Output;
+  save: (thread: string) => void; output: Output; summary?: Output;
 };
 
 export function driver(provider: Provider, binary = "codex", debug?: (label: string) => void) {
   return async function run(turn: Turn) {
     mkdirSync(turn.home, { recursive: true, mode: 0o700 });
     const configured = providerOptions(provider);
+    const summary = process.env.CODEX_SIDE_REASONING_SUMMARY || "none";
+    if (!["none", "auto", "concise", "detailed"].includes(summary)) throw Error("Invalid summary setting");
     const child = spawn(binary, [
       "app-server", "--listen", "stdio://",
       ...configured.args,
@@ -108,6 +110,10 @@ export function driver(provider: Provider, binary = "codex", debug?: (label: str
     function notify(frame: Frame) {
       const { method, params } = frame;
       if (params?.threadId !== threadId) return false;
+      if (method === "item/reasoning/summaryTextDelta" && params.turnId === turnId
+          && typeof params.delta === "string") {
+        turn.summary?.(params.delta);
+      }
       if (method === "error" && params.turnId === turnId && !params.willRetry)
         throw Error("Provider turn failed");
       if (method === "turn/completed" && params.turn?.id === turnId) {
@@ -176,7 +182,8 @@ export function driver(provider: Provider, binary = "codex", debug?: (label: str
           turn.save(actual);
           turn.signal.throwIfAborted();
           send({ method: "turn/start", id: 4, params: {
-            threadId, approvalPolicy: "never", sandboxPolicy: { type: "readOnly", networkAccess: false },
+            threadId, ...(summary !== "none" ? { summary } : {}),
+            approvalPolicy: "never", sandboxPolicy: { type: "readOnly", networkAccess: false },
             input: [{ type: "text", text: turn.message }],
           } });
         } else if (frame.id === 4) {

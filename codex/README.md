@@ -78,3 +78,10 @@ dedicated test JWT secret. Live tests incur provider usage. The sidecar has no
 published host port; inspect its health with `docker compose --profile codex ps`.
 Use the shared lifecycle runner with `--bridge codex` for task cancellation
 and recovery tests. Do not run live tests against production credentials.
+
+# Public reasoning summaries
+
+Set `CODEX_SIDE_REASONING_SUMMARY=auto` to request a public summary from
+compatible providers. The default is `none`. Only explicit summary events
+are forwarded; raw reasoning events are discarded. Provider support varies.
+Tool approvals and file edits remain disabled.

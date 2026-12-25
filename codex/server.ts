@@ -105,6 +105,11 @@ export function bridge(root: string, secret: string, run: (turn: Turn) => Promis
               type: "message_update", assistantMessageEvent: { type: "text_delta", delta },
             });
           },
+          summary: delta => {
+            if (!control.signal.aborted) event({
+              type: "reasoning_summary_delta", delta,
+            });
+          },
         });
         success = !control.signal.aborted;
       } catch {

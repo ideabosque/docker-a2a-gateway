@@ -107,6 +107,9 @@ services:
       codex:
         condition: service_healthy
         required: false
+      claude-code:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
     healthcheck:
       # /health is public (no auth) — see silvaengine_gateway routes.
@@ -617,6 +620,7 @@ services:
       CODEX_SECRET_KEY: ${CODEX_SECRET_KEY:-}
       CODEX_SIDE_PROVIDER: ${CODEX_SIDE_PROVIDER:-openai}
       CODEX_SIDE_MODEL: ${CODEX_SIDE_MODEL:-}
+      CODEX_SIDE_REASONING_SUMMARY: ${CODEX_SIDE_REASONING_SUMMARY:-none}
       CODEX_SIDE_BASE_URL: ${CODEX_SIDE_BASE_URL:-}
       CODEX_SIDE_AWS_REGION: ${CODEX_SIDE_AWS_REGION:-}
       CODEX_SIDE_AWS_PROFILE: ${CODEX_SIDE_AWS_PROFILE:-}
@@ -641,7 +645,34 @@ services:
       timeout: 5s
       retries: 6
 
+  claude-code:
+    profiles: ["claude-code"]
+    build: ./claude-code
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    environment:
+      CLAUDE_CODE_SECRET_KEY: ${CLAUDE_CODE_SECRET_KEY:-}
+      CLAUDE_CODE_MODEL: ${CLAUDE_CODE_MODEL:-us.anthropic.claude-sonnet-5-5}
+      AWS_REGION: ${CLAUDE_CODE_AWS_REGION:-us-east-1}
+      CLAUDE_CODE_SIDE_BEDROCK_KEY_FILE: /run/secrets/claude_bedrock_key
+    volumes:
+      - claude-code-data:/state
+    secrets: [claude_bedrock_key]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3320/health',{headers:{'X-Secret-Key':process.env.CLAUDE_CODE_SECRET_KEY}}).then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
 secrets:
+  claude_bedrock_key:
+    file: ${CLAUDE_CODE_BEDROCK_KEY_FILE:-./claude-code/empty-key}
   codex_key:
     file: ${CODEX_SIDE_API_KEY_FILE:-./codex/empty-key}
 
@@ -651,6 +682,7 @@ secrets:
 # when their respective profiles are active.
 
 volumes:
+  claude-code-data:
   codex-data:
   postgres-data:
   # OpenClaw config/agents/sessions (see the openclaw service's volumes).

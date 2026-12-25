@@ -20,10 +20,10 @@ def identifier() -> str:
     return str(uuid.uuid4())
 
 
-def submit(cfg, prompt, context_id, *, immediate=False, message_id=None):
+def submit(cfg, prompt, context_id, *, immediate=False, message_id=None, streaming=True):
     message_id = message_id or identifier()
     params = message_send_params(
-        prompt, cfg["agent_uuid"], "codex-" + message_id, stream=True,
+        prompt, cfg["agent_uuid"], "agent-" + message_id, stream=streaming,
         return_mode="immediate" if immediate else "blocking",
     )
     params["message"]["messageId"] = message_id
@@ -99,7 +99,7 @@ def run_turn(cfg, prompt, context_id, streaming):
     try:
         if listener:
             listener.start()
-        result = submit(cfg, prompt, context_id, message_id=message_id)
+        result = submit(cfg, prompt, context_id, message_id=message_id, streaming=streaming)
         if not result.text:
             raise RuntimeError("Empty or failed Codex response")
         if result.context_id != context_id:
@@ -112,8 +112,8 @@ def run_turn(cfg, prompt, context_id, streaming):
             listener.close()
 
 
-def main(mode):
-    parser = argparse.ArgumentParser(description=f"Codex gateway {mode} test")
+def main(mode, bridge="codex"):
+    parser = argparse.ArgumentParser(description=f"{bridge} gateway {mode} test")
     parser.add_argument("--gateway-url")
     parser.add_argument("--endpoint-id")
     parser.add_argument("--part-id")
@@ -122,7 +122,7 @@ def main(mode):
     parser.add_argument("--prompt", default="Say hello in one short sentence.")
     args = parser.parse_args()
     try:
-        cfg = resolve_config(load_env(), bridge="codex", gateway_url=args.gateway_url,
+        cfg = resolve_config(load_env(), bridge=bridge, gateway_url=args.gateway_url,
                              endpoint_id=args.endpoint_id, part_id=args.part_id,
                              agent_uuid=args.agent_uuid, token=args.token)
         response = requests.get(f"{cfg['gateway_url']}/health", timeout=15)

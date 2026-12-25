@@ -134,6 +134,12 @@ at an external instance. Which bridge a given A2A request reaches is decided
 per agent (see
 [Running several bridges side by side](#-running-several-bridges-side-by-side)).
 
+Two additional text-only backends are available as opt-in Compose profiles.
+Human-approved edits are not yet enabled.
+
+- [Claude Code integration development plan](../silvaengine/a2a_protocol_plugin/docs/CLAUDE_CODE_INTEGRATION_PLAN.md)
+- [Codex integration development plan](../silvaengine/a2a_protocol_plugin/docs/CODEX_INTEGRATION_PLAN.md)
+
 ---
 
 ## 🔄 Request lifecycle

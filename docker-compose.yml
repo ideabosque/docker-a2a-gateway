@@ -104,6 +104,9 @@ services:
       omp:
         condition: service_started
         required: false
+      codex:
+        condition: service_healthy
+        required: false
     restart: unless-stopped
     healthcheck:
       # /health is public (no auth) — see silvaengine_gateway routes.
@@ -599,12 +602,56 @@ services:
       start_period: 20s
 
 
+  codex:
+    profiles: ["codex"]
+    build: ./codex
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 2g
+    tmpfs:
+      - /tmp:mode=1777,size=128m
+    environment:
+      CODEX_SECRET_KEY: ${CODEX_SECRET_KEY:-}
+      CODEX_SIDE_PROVIDER: ${CODEX_SIDE_PROVIDER:-openai}
+      CODEX_SIDE_MODEL: ${CODEX_SIDE_MODEL:-}
+      CODEX_SIDE_BASE_URL: ${CODEX_SIDE_BASE_URL:-}
+      CODEX_SIDE_AWS_REGION: ${CODEX_SIDE_AWS_REGION:-}
+      CODEX_SIDE_AWS_PROFILE: ${CODEX_SIDE_AWS_PROFILE:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_ACCESS_KEY_ID: ${CODEX_AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${CODEX_AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${CODEX_AWS_SESSION_TOKEN:-}
+      AWS_ROLE_ARN: ${CODEX_AWS_ROLE_ARN:-}
+      AWS_WEB_IDENTITY_TOKEN_FILE: ${CODEX_AWS_WEB_IDENTITY_TOKEN_FILE:-}
+      AWS_CONTAINER_CREDENTIALS_RELATIVE_URI: ${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI:-}
+      AWS_CONTAINER_CREDENTIALS_FULL_URI: ${AWS_CONTAINER_CREDENTIALS_FULL_URI:-}
+      AWS_CONTAINER_AUTHORIZATION_TOKEN: ${AWS_CONTAINER_AUTHORIZATION_TOKEN:-}
+      AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE:-}
+      AWS_BEARER_TOKEN_BEDROCK: ${CODEX_AWS_BEARER_TOKEN_BEDROCK:-}
+      CODEX_SIDE_API_KEY_FILE: /run/secrets/codex_key
+    volumes:
+      - codex-data:/state
+    secrets: [codex_key]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3330/health',{headers:{'X-Secret-Key':process.env.CODEX_SECRET_KEY}}).then(response=>process.exit(response.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+secrets:
+  codex_key:
+    file: ${CODEX_SIDE_API_KEY_FILE:-./codex/empty-key}
+
 # A single default bridge network lets the gateway reach the `hermes` /
 # `openclaw` / `goose` / `pi` / `omp` services by name (http://hermes:8642,
 # http://openclaw:18789, http://goose:3284, http://pi:3300, http://omp:3310)
 # when their respective profiles are active.
 
 volumes:
+  codex-data:
   postgres-data:
   # OpenClaw config/agents/sessions (see the openclaw service's volumes).
   openclaw-data:

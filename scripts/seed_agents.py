@@ -122,6 +122,17 @@ AGENTS = [
 ]
 
 
+if os.environ.get("A2A_CODEX_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
+    codex_id = os.environ.get("A2A_CODEX_AGENT_UUID") or "a2a-codex-agent"
+    if any(agent["agentId"] == codex_id for agent in AGENTS):
+        raise ValueError("Codex requires a unique agent ID")
+    AGENTS.append({
+        "agentId": codex_id,
+        "agentName": "Codex Agent",
+        "metadata": {"agent_type": "codex"},
+    })
+
+
 def wait_for_gateway(timeout: int = 120):
     """Poll /health until the gateway is ready."""
     deadline = time.time() + timeout

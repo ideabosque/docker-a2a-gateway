@@ -285,7 +285,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--suite", choices=["offline", "live"], required=True)
-    parser.add_argument("--bridge", choices=["all"] + BRIDGES, default="all")
+    parser.add_argument("--bridge", choices=["all", "codex"] + BRIDGES, default="all",
+                        help="Codex is opt-in; select --bridge codex explicitly")
     parser.add_argument("--response-mode", choices=RESPONSE_MODES, default="blocking")
     parser.add_argument("--report-dir", default=str(DEFAULT_REPORT_DIR))
     parser.add_argument("--offline-timeout", type=float, default=900.0)

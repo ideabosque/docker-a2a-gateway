@@ -778,6 +778,8 @@ def scenario_cancel(cfg: Dict[str, Any], bridge: str, response_mode: str,
 
     cancel_prompt = ("Use the bash tool to run `sleep 20` and report its output "
                       "when it finishes.")
+    if bridge == "codex":
+        cancel_prompt = "Explain merge sort in detail, using at least 1000 words."
     params = message_send_params(cancel_prompt, cfg["agent_uuid"], task_id,
                                return_mode="blocking")
     holder: Dict[str, Any] = {}
@@ -1101,7 +1103,7 @@ def main() -> int:
         description="Live long-running A2A task lifecycle scenarios",
     )
     parser.add_argument("--bridge", default="omp",
-                        choices=["hermes", "openclaw", "goose", "pi", "omp", "banyanos"])
+                        choices=["hermes", "openclaw", "goose", "pi", "omp", "banyanos", "codex"])
     parser.add_argument("--response-mode", default="blocking",
                         choices=["blocking", "async", "stream"])
     parser.add_argument("--gateway-url", default=None)

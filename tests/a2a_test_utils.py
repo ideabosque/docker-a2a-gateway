@@ -239,6 +239,8 @@ def resolve_config(env: Dict[str, str], **overrides) -> Dict[str, Any]:
         default_agent = env.get("A2A_GOOSE_AGENT_UUID", "a2a-goose-agent")
     elif bridge == "omp":
         default_agent = env.get("A2A_OMP_AGENT_UUID", "a2a-omp-agent")
+    elif bridge == "codex":
+        default_agent = env.get("A2A_CODEX_AGENT_UUID", "a2a-codex-agent")
     elif bridge == "pi":
         default_agent = env.get("A2A_PI_AGENT_UUID", "a2a-pi-agent")
     elif bridge == "banyanos":
@@ -247,7 +249,12 @@ def resolve_config(env: Dict[str, str], **overrides) -> Dict[str, Any]:
     else:
         default_agent = env.get("A2A_DEFAULT_AGENT_UUID", "a2a-hermes-agent")
     agent_uuid = overrides.get("agent_uuid") or default_agent
-    token = resolve_token(env, overrides.get("token"))
+    if bridge == "codex" and not overrides.get("token"):
+        if not env.get("JWT_SECRET_KEY") or env["JWT_SECRET_KEY"] == "CHANGEME":
+            raise ValueError("Codex tests need an actor token or an isolated test JWT secret")
+        token = mint_jwt(env["JWT_SECRET_KEY"], actor_id="codex-test-owner")
+    else:
+        token = resolve_token(env, overrides.get("token"))
     banyanos_endpoint_id = (
         overrides.get("banyanos_endpoint_id")
         or env.get("BANYANOS_ENDPOINT_ID")

@@ -7,13 +7,19 @@ import { readFileSync } from "node:fs";
 const secret = process.env.CLAUDE_CODE_SECRET_KEY || "";
 const model = process.env.CLAUDE_CODE_MODEL || "us.anthropic.claude-sonnet-5-5";
 if (!secret) throw Error("Missing bridge secret");
-if (process.env.CLAUDE_CODE_SIDE_BEDROCK_KEY_FILE) {
-  process.env.AWS_BEARER_TOKEN_BEDROCK = readFileSync(
-    process.env.CLAUDE_CODE_SIDE_BEDROCK_KEY_FILE, "utf8").trim();
+function keyFile(path?: string) {
+  if (!path) return undefined;
+  const key = readFileSync(path, "utf8").trim();
+  if (/[\r\n]/.test(key)) throw Error("Invalid Bedrock key");
+  return key || undefined;
 }
+process.env.AWS_BEARER_TOKEN_BEDROCK = keyFile(process.env.BEDROCK_KEY_FILE)
+  || keyFile(process.env.CLAUDE_CODE_SIDE_BEDROCK_KEY_FILE)
+  || process.env.AWS_BEARER_TOKEN_BEDROCK || "";
 if (!process.env.AWS_BEARER_TOKEN_BEDROCK) throw Error("Missing Bedrock token");
 process.env.CLAUDE_CODE_USE_BEDROCK = "1";
-process.env.AWS_REGION ||= "us-east-1";
+process.env.AWS_REGION = process.env.BEDROCK_REGION?.trim() || process.env.AWS_REGION || "us-east-1";
+if (!/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(process.env.AWS_REGION)) throw Error("Invalid AWS region");
 process.env.CLAUDE_CONFIG_DIR = "/state/claude";
 const db = new DatabaseSync("/state/index.db");
 db.exec(`CREATE TABLE IF NOT EXISTS deployment (id INTEGER PRIMARY KEY, model TEXT);

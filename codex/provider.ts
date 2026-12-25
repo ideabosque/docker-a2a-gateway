@@ -10,16 +10,39 @@ export type Provider = {
   profile?: string;
 };
 
+export function optionalKeyFile(path?: string): string | undefined {
+  if (!path) return undefined;
+  const key = readFileSync(path, "utf8").trim();
+  if (!key) return undefined;
+  if (/[\r\n]/.test(key)) throw Error("Invalid provider key");
+  return key;
+}
+
+export function bedrockRegion(value: string): string {
+  const region = value.trim();
+  if (!/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region)) throw Error("Invalid AWS region");
+  return region;
+}
+
 export function providerFromEnv(env: NodeJS.ProcessEnv): Provider {
   const kind = env.CODEX_SIDE_PROVIDER?.trim() || "openai";
   const model = env.CODEX_SIDE_MODEL?.trim() || "";
   if (!model || /[\r\n]/.test(model)) throw Error("A Codex model is required");
   if (kind === "amazon-bedrock") {
-    const region = env.CODEX_SIDE_AWS_REGION?.trim() || env.AWS_REGION || env.AWS_DEFAULT_REGION;
+    const region = env.BEDROCK_REGION?.trim() || env.CODEX_SIDE_AWS_REGION?.trim()
+      || env.AWS_REGION || env.AWS_DEFAULT_REGION;
     if (!region || !/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(region))
       throw Error("A valid AWS region is required");
     if (env.CODEX_SIDE_BASE_URL) throw Error("Use custom for a custom base URL");
     return { kind, model, region, profile: env.CODEX_SIDE_AWS_PROFILE?.trim() || undefined };
+  }
+  if (kind === "bedrock") {
+    if (env.CODEX_SIDE_BASE_URL) throw Error("Use custom for a custom base URL");
+    const region = bedrockRegion(env.BEDROCK_REGION?.trim() || env.CODEX_SIDE_AWS_REGION?.trim() || "us-east-1");
+    const key = optionalKeyFile(env.BEDROCK_KEY_FILE) || optionalKeyFile(env.CODEX_SIDE_API_KEY_FILE);
+    if (!key) throw Error("Bedrock key file required");
+    return { kind: "custom", model, key, region,
+      baseUrl: `https://bedrock-mantle.${region}.api.aws/openai/v1` };
   }
   if (kind !== "openai" && kind !== "custom") throw Error("Unsupported Codex provider");
   const path = env.CODEX_SIDE_API_KEY_FILE;

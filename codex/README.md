@@ -38,11 +38,16 @@ Native Bedrock mode is preferred for AWS credential-chain authentication.
 For GPT-6.3 Astra in `us-east-1`, use the Mantle endpoint with a Bedrock API key:
 
 ```dotenv
-CODEX_SIDE_PROVIDER=custom
+BEDROCK_REGION=us-east-1
+BEDROCK_KEY_FILE=<absolute-path-to-private-key-file>
+CODEX_SIDE_PROVIDER=bedrock
 CODEX_SIDE_MODEL=openai.gpt-6.3-astra
-CODEX_SIDE_BASE_URL=https://bedrock-mantle.us-east-1.api.aws/openai/v1
-CODEX_SIDE_API_KEY_FILE=<absolute-path-to-private-key-file>
 ```
+
+The `bedrock` alias uses the regional Mantle Responses endpoint, not the native
+`amazon-bedrock` credential-chain provider. Leave `CODEX_SIDE_BASE_URL` empty.
+The shared key file is mounted as a Docker secret; the legacy
+`CODEX_SIDE_API_KEY_FILE` remains a fallback for `bedrock`.
 
 Keep the key outside the repository. The isolated Linux sidecar probe verified
 streaming inference and thread resume with this configuration. Codex 0.178.0

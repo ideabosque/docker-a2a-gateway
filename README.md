@@ -5,7 +5,7 @@ A container image and `docker compose` stack that runs the
 **only** the [**a2a_protocol_plugin**](https://github.com/ideabosque/a2a_protocol_plugin)
 module registered — exposing the native **Agent-to-Agent (A2A)** protocol surface
 (JSON-RPC 2.0, GraphQL, SSE, Agent Card) and bridging A2A tasks to **any
-combination** of five optional agent backends:
+combination** of seven optional agent backends:
 
 - **[Hermes Agent](https://hermes-agent.nousresearch.com)** (Nous Research) — an
   OpenAI-compatible API server (HTTP + SSE), bundled via the `hermes` compose
@@ -26,6 +26,17 @@ combination** of five optional agent backends:
   no network server, so it is bundled behind the **same** Node **sidecar**
   (`./pi`) in its `omp` dialect, driving `omp --mode rpc` child processes over
   stdin/stdout JSONL and serving HTTP + SSE, via the `omp` compose profile.
+- **[Claude Code](https://code.claude.com/)** — an opt-in coding agent backed
+  by the Claude Agent SDK. The `claude-code` profile runs a private HTTP/SSE
+  sidecar for text-only coding tasks and resumable conversations.
+- **[Codex](https://developers.openai.com/codex/)** — an opt-in coding agent
+  backed by Codex App Server. The `codex` profile bridges its thread and turn
+  protocol to A2A over a private HTTP/SSE sidecar.
+
+Claude Code and Codex currently support text responses, streaming and
+conversation resume. Human-approved repository edits are not enabled.
+See [Claude Code setup](claude-code/README.md) and [Codex setup](codex/README.md)
+for provider options and tested limitations.
 
 State persists to a bundled **PostgreSQL** backend (DynamoDB is not supported by
 this image). This repository **consolidates** what were previously separate
@@ -134,11 +145,46 @@ at an external instance. Which bridge a given A2A request reaches is decided
 per agent (see
 [Running several bridges side by side](#-running-several-bridges-side-by-side)).
 
-Two additional text-only backends are available as opt-in Compose profiles.
-Human-approved edits are not yet enabled.
+**Claude Code and Codex** are separate opt-in profiles. Enable their agent
+records explicitly with `A2A_CLAUDE_CODE_ENABLED=true` and
+`A2A_CODEX_ENABLED=true`, respectively. Use `a2a-claude-code-agent` or
+`a2a-codex-agent` as `metadata.agent_uuid` in an A2A request.
+Their [Claude Code](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CLAUDE_CODE_INTEGRATION_PLAN.md)
+and [Codex](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CODEX_INTEGRATION_PLAN.md)
+development plans live in the protocol plugin repository.
 
-- [Claude Code integration development plan](../silvaengine/a2a_protocol_plugin/docs/CLAUDE_CODE_INTEGRATION_PLAN.md)
-- [Codex integration development plan](../silvaengine/a2a_protocol_plugin/docs/CODEX_INTEGRATION_PLAN.md)
+### Quick setup for Claude Code and Codex
+
+For the shared Bedrock configuration, add the following to your local `.env`
+after configuring the gateway and PostgreSQL. Replace the placeholders with
+separate random bridge secrets and an absolute path to a private bearer-token
+file outside the repository. Select models and a region your account can use.
+
+```dotenv
+A2A_CLAUDE_CODE_ENABLED=true
+CLAUDE_CODE_API_URL=http://claude-code:3320
+CLAUDE_CODE_SECRET_KEY=<random-claude-bridge-secret>
+CLAUDE_CODE_MODEL=us.anthropic.claude-sonnet-5-5
+A2A_CODEX_ENABLED=true
+CODEX_API_URL=http://codex:3330
+CODEX_SECRET_KEY=<random-codex-bridge-secret>
+CODEX_SIDE_PROVIDER=bedrock
+CODEX_SIDE_MODEL=openai.gpt-6.3-astra
+BEDROCK_REGION=us-east-1
+BEDROCK_KEY_FILE=<absolute-path-to-bedrock-bearer-token-file>
+```
+
+```bash
+docker compose --profile postgres --profile claude-code --profile codex up -d --build
+docker compose --profile claude-code --profile codex ps
+```
+
+For an external PostgreSQL database, omit the `postgres` profile. Use a gateway
+image or source mount with the matching plugin handlers. The provider token is
+mounted into the sidecars, not the gateway. To enable only one agent, set its
+enable flag and start its profile. Verify the authenticated gateway with
+`python tests/claude_code/test_gateway_live.py` or
+`python tests/codex/test_gateway_live.py`; live tests incur provider charges.
 
 ---
 

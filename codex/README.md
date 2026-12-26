@@ -4,11 +4,17 @@ The private sidecar selects the provider at startup. A2A requests cannot overrid
 it. Set `A2A_CODEX_ENABLED=true`, configure `CODEX_SECRET_KEY`, and enable the
 Compose `codex` profile. Set `CODEX_SIDE_MODEL` to a model available to the account.
 
+The [bundled Compose setup](../README.md#quick-setup-for-claude-code-and-codex)
+defaults to `bedrock` (Mantle). The other modes below describe **sidecar**
+settings. Add a Compose override to pass their environment variables and
+mount the required credentials, or use an external sidecar. Adding variables
+to the gateway `.env` alone does not forward them to the Codex container.
+
 ## OpenAI
 
-Set `CODEX_SIDE_PROVIDER=openai` and `CODEX_SIDE_API_KEY_FILE` to an absolute
-path outside the repository containing the OpenAI API key. Compose mounts it
-only into the sidecar. API billing is separate from ChatGPT subscriptions.
+Set `CODEX_SIDE_PROVIDER=openai`. Mount a private OpenAI key file from outside
+the repository into the Codex container only. Set `CODEX_SIDE_API_KEY_FILE`
+to the path **inside the container**. API billing is separate from ChatGPT subscriptions.
 
 ## Amazon Bedrock
 
@@ -16,13 +22,9 @@ Set `CODEX_SIDE_PROVIDER=amazon-bedrock`, `CODEX_SIDE_AWS_REGION` and a
 Bedrock model ID in `CODEX_SIDE_MODEL`. The native Codex provider uses AWS
 authentication. Prefer an AWS workload role with permission to invoke the
 selected model. The deployment must make the role's credential endpoint or
-web identity token available inside the sidecar. Compose forwards container
-credential endpoint variables; it does not provision a role or mount a web
-identity token. Configure those mounts in a deployment-specific override.
-For isolated development, `CODEX_AWS_ACCESS_KEY_ID`,
-`CODEX_AWS_SECRET_ACCESS_KEY` and optionally `CODEX_AWS_SESSION_TOKEN` are
-forwarded to the sidecar only. Do not commit credentials. A configured AWS
-profile also requires its credential/config files to be mounted privately.
+web identity token available inside the sidecar. Configure the corresponding
+environment and mounts in a deployment-specific override. `BEDROCK_REGION`
+takes precedence over `CODEX_SIDE_AWS_REGION`. Do not commit credentials.
 
 ## Custom Responses endpoint
 

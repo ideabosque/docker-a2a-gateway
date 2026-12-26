@@ -1,69 +1,30 @@
 # Docker A2A Gateway
 
-A container image and `docker compose` stack that runs the
-[**SilvaEngine Gateway**](https://github.com/ideabosque/silvaengine_gateway) with
-**only** the [**a2a_protocol_plugin**](https://github.com/ideabosque/a2a_protocol_plugin)
-module registered — exposing the native **Agent-to-Agent (A2A)** protocol surface
-(JSON-RPC 2.0, GraphQL, SSE, Agent Card) and bridging A2A tasks to **any
-combination** of seven optional agent backends:
+Run **seven agents behind one Agent-to-Agent (A2A) endpoint**. Choose the
+agent for each request with `params.metadata.agent_uuid`. The
+[SilvaEngine Gateway](https://github.com/ideabosque/silvaengine_gateway) and
+[A2A protocol plugin](https://github.com/ideabosque/a2a_protocol_plugin)
+handle authentication, routing, task storage and streaming. Clients use the
+same JSON-RPC endpoint regardless of the agent's native protocol.
 
-- **[Hermes Agent](https://hermes-agent.nousresearch.com)** (Nous Research) — an
-  OpenAI-compatible API server (HTTP + SSE), bundled via the `hermes` compose
-  profile.
-- **[OpenClaw](https://github.com/openclaw)** — a Node.js + Python
-  OpenAI-compatible gateway (HTTP + SSE), bundled via the `openclaw` compose
-  profile.
-- **[goose](https://github.com/aaif-goose/goose)** — an open-source AI agent
-  run as `goose serve`, which speaks ACP (the Agent Client Protocol) over HTTP
-  + SSE at `/acp`, bundled via the `goose` compose profile.
-- **[pi](https://github.com/earendil-works/pi)** (pi.dev) — a minimal,
-  self-extensible terminal coding agent; pi has no network server, so it is
-  bundled behind a small Node **sidecar** (`./pi`) that drives
-  `pi --mode rpc` child processes over stdin/stdout JSONL and serves HTTP +
-  SSE, via the `pi` compose profile.
-- **[omp](https://github.com/can1357/oh-my-pi)** (oh-my-pi) — a fork of pi
-  with hash-anchored edits, LSP/DAP and native tool approvals; like pi it has
-  no network server, so it is bundled behind the **same** Node **sidecar**
-  (`./pi`) in its `omp` dialect, driving `omp --mode rpc` child processes over
-  stdin/stdout JSONL and serving HTTP + SSE, via the `omp` compose profile.
-- **[Claude Code](https://code.claude.com/)** — an opt-in coding agent backed
-  by the Claude Agent SDK. The `claude-code` profile runs a private HTTP/SSE
-  sidecar for text-only coding tasks and resumable conversations.
-- **[Codex](https://developers.openai.com/codex/)** — an opt-in coding agent
-  backed by Codex App Server. The `codex` profile bridges its thread and turn
-  protocol to A2A over a private HTTP/SSE sidecar.
+| Agent | Compose profile | Default `agent_uuid` | How the gateway connects |
+|---|---|---|---|
+| [Hermes Agent](https://hermes-agent.nousresearch.com) | `hermes` | `a2a-hermes-agent` | Runs API and event stream |
+| [OpenClaw](https://github.com/openclaw) | `openclaw` | `a2a-openclaw-agent` | OpenAI-compatible chat completions |
+| [goose](https://github.com/aaif-goose/goose) | `goose` | `a2a-goose-agent` | Agent Client Protocol (ACP) over HTTP and SSE |
+| [pi](https://github.com/earendil-works/pi) | `pi` | `a2a-pi-agent` | Node sidecar running `pi --mode rpc` |
+| [omp](https://github.com/can1357/oh-my-pi) | `omp` | `a2a-omp-agent` | pi sidecar variant with native tool approvals |
+| [Claude Code](claude-code/README.md) | `claude-code` | `a2a-claude-code-agent` | Private Claude Agent SDK sidecar |
+| [Codex](codex/README.md) | `codex` | `a2a-codex-agent` | Private [Codex App Server](https://developers.openai.com/codex/app-server/) sidecar |
 
-Claude Code and Codex currently support text responses, streaming and
-conversation resume. Human-approved repository edits are not enabled.
-See [Claude Code setup](claude-code/README.md) and [Codex setup](codex/README.md)
-for provider options and tested limitations.
+**[Set up Claude Code and Codex](#quick-setup-for-claude-code-and-codex)**
+to review pasted code, explain errors or draft a patch as text. Both support
+streaming and conversation resume. Neither mounts your project or applies edits.
 
-State persists to a bundled **PostgreSQL** backend (DynamoDB is not supported by
-this image). This repository **consolidates** what were previously separate
-images (`docker-a2a-hermes-agent-gateway`, `docker-a2a-openclaw-gateway`) and
-adds goose, pi and omp. The gateway image is the same whichever backends you use;
-Hermes, OpenClaw, goose, pi and omp are independent, profile-gated sibling services.
-Enable any combination, and point `HERMES_API_URL` / `OPENCLAW_API_URL` /
-`GOOSE_API_URL` / `PI_API_URL` / `OMP_API_URL` at external instances instead. Modeled on:
-[`../docker-mcp-kg-gateway`](../docker-mcp-kg-gateway)'s pattern of one
-always-on gateway plus interchangeable optional siblings.
-
-`silvaengine_gateway`, `a2a_protocol_plugin`, and `silvaengine_daemon` (the
-protocol-neutral daemon plumbing `a2a_protocol_plugin` depends on) are all
-**pip-installed from git INTO the image over SSH** (no host source mount) —
-needed because these are **private** ideabosque repos. The build clones
-them over SSH (see
-[Private repos over SSH](#-private-repos-over-ssh) below, required before the
-first build) — mirrors [`../docker-mcp-kg-gateway`](../docker-mcp-kg-gateway)'s
-approach. Configuration is otherwise entirely env-driven via `.env` — no
-runtime secrets are baked in.
-
-Modeled on `docker-silvaengine-gateway` (build / supervisor / SSH-key
-install), `docker-hermes-agent` (the optional Hermes sibling service), and
-`docker-openclaw` (the optional OpenClaw sibling service). The goose sibling
-(`./goose`) installs a pinned goose release binary; the pi and omp siblings
-share one Node sidecar image (`./pi`), whose `omp` variant installs a pinned
-standalone omp release binary.
+Run any combination of agent services, or connect to external backends.
+PostgreSQL is required, but you can use your own database. Before the first
+build, [configure SSH access](#-private-repos-over-ssh) for the private
+gateway, daemon and plugin dependencies.
 
 ---
 
@@ -71,6 +32,7 @@ standalone omp release binary.
 
 - [What you get](#-what-you-get)
 - [Architecture](#-architecture)
+- [Quick setup for Claude Code and Codex](#quick-setup-for-claude-code-and-codex)
 - [Request lifecycle](#-request-lifecycle)
 - [Repository layout](#-repository-layout)
 - [Quick start](#-quick-start)
@@ -79,6 +41,7 @@ standalone omp release binary.
 - [Ports](#-ports)
 - [Volumes & persisted state](#-volumes--persisted-state)
 - [Configuration reference](#️-configuration-reference)
+- [Claude Code and Codex settings](#claude-code-and-codex-settings)
 - [Adding more engine modules later](#-adding-more-engine-modules-later)
 - [Running several bridges side by side](#-running-several-bridges-side-by-side)
 - [Using the A2A surface](#-using-the-a2a-surface)
@@ -90,6 +53,7 @@ standalone omp release binary.
 - [Security notes](#-security-notes)
 - [Known limitations](#-known-limitations)
 - [Troubleshooting](#-troubleshooting)
+- [Local engine source overlay](#local-engine-source-overlay)
 - [License](#-license)
 
 ---
@@ -100,7 +64,7 @@ standalone omp release binary.
 |---|---|---|---|
 | GraphQL | `POST /{ep}/a2a_core_graphql` | ✅ | A2A core queries/mutations (agents, tasks, messages, settings) |
 | JSON-RPC 2.0 | `POST /{ep}/a2a` | ✅ | A2A protocol: `message/send`, `tasks/get`, `tasks/cancel`, `tasks/list`, … |
-| SSE (stream) | `GET /{ep}/a2a_sse` | ✅ | Long-lived per-partition A2A task event stream |
+| SSE (stream) | `GET /{ep}/a2a_sse` | ✅ | Task events, including [owner-scoped streams](#6-sse-streaming) for Claude Code and Codex |
 | SSE (push) | `POST /{ep}/a2a_sse` | ✅ | JSON-RPC message + push to connected SSE clients |
 | Agent Card | `GET /{ep}/.well-known/agent-card.json` | ❌ public | A2A discovery document (`Part-Id` header still required) |
 | Health | `GET /health` | ❌ public | Used by the container healthcheck |
@@ -120,112 +84,114 @@ bind-mounts from the host — see
 
 ## 🏗️ Architecture
 
-```
-                ┌───────────────────────────────────────────────────────────────────────────┐
-   A2A client   │  a2a-gateway (silvaengine_gateway + silvaengine_daemon                    │
-   ───────────▶ │               + a2a_protocol_plugin)                                      │
-  (JSON-RPC/SSE)│  /{ep}/a2a (JSON-RPC)   /{ep}/a2a_sse (SSE)                               │
-                │  /{ep}/a2a_core_graphql /{ep}/.well-known/agent-card.json                 │
-                └──┬──────────────┬────────────────┬─────────────┬────────────┬────────────┬─┘
-                   │              │                │             │            │            │
-      HermesAgentHandler  OpenClawAgentHandler  GooseAgentHandler  PiAgentHandler  OmpAgentHandler  SQLAlchemy
-      HERMES_API_URL      OPENCLAW_API_URL      GOOSE_API_URL     PI_API_URL     OMP_API_URL      PG_HOST
-                   ▼              ▼                ▼             ▼            ▼            ▼
-         ┌──────────────────┐ ┌───────────────────┐ ┌───────────────┐ ┌──────────────┐ ┌────────────────┐
-         │ hermes [opt]     │ │ openclaw [opt]    │ │ goose [opt]   │ │ pi [opt]     │ │ omp [opt]      │
-         │ OpenAI-compat    │ │ OpenAI-compat     │ │ goose serve   │ │ sidecar ─▶   │ │ sidecar ─▶     │
-         │ API + dashboard  │ │ /v1/chat/...      │ │ ACP at /acp   │ │ pi --mode rpc│ │ omp --mode rpc │
-         └──────────────────┘ └───────────────────┘ └───────────────┘ └──────────────┘ └────────────────┘
+```text
+A2A client
+  │  JSON-RPC / SSE / GraphQL
+  ▼
+a2a-gateway:8765
+  └─ silvaengine_gateway → silvaengine_daemon → a2a_protocol_plugin
+       │
+       ├─ Persistence ───────────→ postgres:5432    (tasks and conversations)
+       │
+       └─ Route by agent_uuid
+            │  Handler                   Compose service    Agent runtime
+            ├─ HermesAgentHandler      → hermes:8642      → Hermes Runs API
+            ├─ OpenClawAgentHandler    → openclaw:18789   → Chat Completions
+            ├─ GooseAgentHandler       → goose:3284       → goose serve /acp
+            ├─ PiAgentHandler          → pi:3300          → pi --mode rpc
+            ├─ OmpAgentHandler         → omp:3310         → omp --mode rpc
+            ├─ ClaudeCodeAgentHandler  → claude-code:3320 → Claude Agent SDK
+            └─ CodexAgentHandler       → codex:3330       → Codex App Server
 ```
 
-The gateway is the only always-on service. **Hermes**, **OpenClaw**,
-**goose**, **pi**, **omp**, and **PostgreSQL** are all profile-gated siblings — bundle
-whichever you need, or turn a profile off and point its `*_API_URL` / `PG_*`
-at an external instance. Which bridge a given A2A request reaches is decided
-per agent (see
-[Running several bridges side by side](#-running-several-bridges-side-by-side)).
-
-**Claude Code and Codex** are separate opt-in profiles. Enable their agent
-records explicitly with `A2A_CLAUDE_CODE_ENABLED=true` and
-`A2A_CODEX_ENABLED=true`, respectively. Use `a2a-claude-code-agent` or
-`a2a-codex-agent` as `metadata.agent_uuid` in an A2A request.
-Their [Claude Code](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CLAUDE_CODE_INTEGRATION_PLAN.md)
-and [Codex](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CODEX_INTEGRATION_PLAN.md)
-development plans live in the protocol plugin repository.
+The diagram shows the bundled services and their default **container** ports.
+Each request goes to one handler, not all seven. The gateway stores A2A task
+state in PostgreSQL. Claude Code and Codex maintain separate session histories
+in their own [named volumes](#-volumes--persisted-state). Only the gateway
+needs to reach their private HTTP/SSE endpoints.
 
 ### Quick setup for Claude Code and Codex
 
-For the shared Bedrock configuration, add the following to your local `.env`
-after configuring the gateway and PostgreSQL. Replace the placeholders with
-separate random bridge secrets and an absolute path to a private bearer-token
-file outside the repository. Select models and a region your account can use.
+Start with the [gateway prerequisites](#-quick-start). For a stack with just
+the gateway, PostgreSQL and both coding agents, **replace** the existing
+`COMPOSE_PROFILES` line in `.env` and update these settings. The profile
+starts the container. The corresponding `A2A_*_ENABLED` flag registers the
+agent and allows requests to reach it. You need both for a bundled agent.
+
+Keep the distinct bridge secrets generated by `scripts/generate_env.py` or
+replace both placeholders with different random values. Put only the Bedrock
+bearer token in a file outside the repository and set `BEDROCK_KEY_FILE` to
+its absolute path.
+The example uses the template defaults; choose models your account can invoke.
 
 ```dotenv
+COMPOSE_PROFILES=postgres,claude-code,codex
+PG_HOST=postgres
+BEDROCK_REGION=us-east-1
+BEDROCK_KEY_FILE=<absolute-path-to-bedrock-bearer-token-file>
+
 A2A_CLAUDE_CODE_ENABLED=true
 CLAUDE_CODE_API_URL=http://claude-code:3320
 CLAUDE_CODE_SECRET_KEY=<random-claude-bridge-secret>
 CLAUDE_CODE_MODEL=us.anthropic.claude-sonnet-5-5
+
 A2A_CODEX_ENABLED=true
 CODEX_API_URL=http://codex:3330
 CODEX_SECRET_KEY=<random-codex-bridge-secret>
 CODEX_SIDE_PROVIDER=bedrock
 CODEX_SIDE_MODEL=openai.gpt-6.3-astra
-BEDROCK_REGION=us-east-1
-BEDROCK_KEY_FILE=<absolute-path-to-bedrock-bearer-token-file>
 ```
 
 ```bash
-docker compose --profile postgres --profile claude-code --profile codex up -d --build
-docker compose --profile claude-code --profile codex ps
+docker compose config --services
+docker compose up -d --build
+docker compose ps
 ```
 
-For an external PostgreSQL database, omit the `postgres` profile. Use a gateway
-image or source mount with the matching plugin handlers. The provider token is
-mounted into the sidecars, not the gateway. To enable only one agent, set its
-enable flag and start its profile. Verify the authenticated gateway with
-`python tests/claude_code/test_gateway_live.py` or
-`python tests/codex/test_gateway_live.py`; live tests incur provider charges.
+Expect `a2a-gateway`, `postgres`, `claude-code` and `codex`. To run just one
+agent, remove the other profile and set its enable flag to `false`. To add
+these agents to an existing stack, keep your existing profiles and append
+`claude-code,codex`. For external PostgreSQL, omit `postgres` and set `PG_*`.
+
+Once the services are healthy, [get a token](#1-get-a-token) for an authenticated
+actor or use the [isolated test fallback](#how-they-resolve-config). These
+smoke tests incur provider charges:
+
+```bash
+python tests/claude_code/test_hello.py --token "$TOKEN"
+python tests/codex/test_hello.py --token "$TOKEN"
+```
+
+See [configuration and provider options](#claude-code-and-codex-settings)
+and the plugin's [Claude Code](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CLAUDE_CODE_INTEGRATION_PLAN.md)
+and [Codex](https://github.com/ideabosque/a2a_protocol_plugin/blob/main/docs/CODEX_INTEGRATION_PLAN.md)
+integration plans.
 
 ---
 
 ## 🔄 Request lifecycle
 
-A single `message/send` with `stream=true` traverses (Hermes shown; OpenClaw and
-goose are the same shape, swapping the handler and target):
+1. **Select the agent.** Send `message/send` to `POST /{ep}/a2a` with a bearer
+   token, `Part-Id` and `params.metadata.agent_uuid`. For live output,
+   [subscribe first](#6-sse-streaming) and set `metadata.stream=true`.
+2. **Resolve the handler.** The gateway authenticates the caller. The plugin
+   looks up the agent in the tenant partition and maps its `agent_type` to
+   the handler shown in the diagram.
+3. **Run the turn.** The handler translates the request into the agent's
+   protocol. Claude Code and Codex scope the session to the partition,
+   authenticated actor, agent and conversation. They send text to the
+   sidecar, which streams the reply and a final `run_end` event.
+4. **Read the result.** The gateway streams updates to eligible subscribers
+   and persists the task and messages. A blocking call returns the full reply.
+   For an accepted asynchronous task, follow its returned ID with `tasks/get`.
 
-```
-1. Client         POST /{ep}/a2a  {jsonrpc, method:"message/send", params}
-                  Headers: Authorization: Bearer <jwt>, Part-Id: <tenant>
-2. Gateway        auth (local JWT / Cognito) → route match from routes.yaml
-                  → partition_key = "{ep}#{Part-Id}"
-3. a2a_daemon     dispatch_a2a → A2ADaemonExecutor
-                  → resolve_agent(): agent metadata (DB) > setting dict > Config (env)
-4. Handler        HermesAgentHandler, OpenClawAgentHandler, GooseAgentHandler,
-                   PiAgentHandler or OmpAgentHandler (per-agent metadata, or
-                   A2A_AI_AGENT_TYPE fallback)
-5. Bridge         Hermes:   POST {HERMES_API_URL}/v1/runs, GET .../events (SSE)
-                  OpenClaw: POST {OPENCLAW_API_URL}/v1/chat/completions (stream)
-                  goose:    POST/GET {GOOSE_API_URL}/acp — initialize,
-                            session/new|load, session/prompt (SSE updates),
-                            DELETE /acp when the turn ends
-                  pi:       POST {PI_API_URL}/sessions,
-                            POST .../prompt (SSE pi events + run_end),
-                            POST .../abort on cancel, POST .../ui-response
-                            for dialog answers
-                  omp:      the same sidecar HTTP + SSE surface —
-                            POST {OMP_API_URL}/sessions, POST .../prompt
-                            (SSE omp events + run_end), POST .../abort on
-                            cancel, POST .../ui-response for the native
-                            approval select
-6. Broadcast      token chunks → subscribers on GET /{ep}/a2a_sse
-7. Persist        task + messages written to PostgreSQL (a2a_* tables, RLS-scoped)
-8. Response       accumulated reply also returned in the HTTP JSON-RPC result
-```
-
-Step 8 matters: even when streaming, the HTTP response carries the full reply,
-so a client that misses SSE frames can still fall back to it (this is exactly
-what step 06 of `tests/hermes/test_sse_live.py`, `tests/openclaw/test_sse_live.py`,
-`tests/goose/test_sse_live.py` and `tests/pi/test_sse_live.py` verifies).
+| Agent | Backend requests |
+|---|---|
+| Hermes | `POST /v1/runs`, then `GET /v1/runs/{id}/events` |
+| OpenClaw | `POST /v1/chat/completions` |
+| goose | ACP session creation, load and prompt via `/acp` |
+| pi and omp | Session and prompt over HTTP/SSE, `/abort` for cancellation, `/ui-response` for dialogs |
+| Claude Code and Codex | `POST /sessions`, `GET /sessions/{id}`, then `POST /sessions/{id}/prompt`. Cancellation targets a specific run via `/sessions/{id}/abort`. |
 
 ---
 
@@ -234,7 +200,7 @@ what step 06 of `tests/hermes/test_sse_live.py`, `tests/openclaw/test_sse_live.p
 ```text
 .
 ├── Dockerfile                  # Python 3.12-slim + uv + supervisor build (SSH deploy key)
-├── docker-compose.yml          # a2a-gateway + optional hermes / openclaw / goose / pi / omp / postgres siblings
+├── docker-compose.yml          # a2a-gateway + PostgreSQL + seven optional agent services
 ├── requirements.txt            # third-party deps + shared SilvaEngine libs (git over SSH)
 ├── requirements-modules.txt    # silvaengine_gateway + a2a_protocol_plugin + silvaengine_daemon (--no-deps, git over SSH)
 ├── routes.yaml                 # route manifest — just a loader, see addons/
@@ -244,7 +210,7 @@ what step 06 of `tests/hermes/test_sse_live.py`, `tests/openclaw/test_sse_live.p
 │   └── example.module.yaml.disabled # copy-paste template for a new addon
 ├── scripts/
 │   ├── merge_addon_routes.py    # merges addons/*.yaml into data/_addons_generated.yaml
-│   ├── seed_agents.py           # upserts all five backend agent records
+│   ├── seed_agents.py           # upserts standard and enabled opt-in agents
 │   └── generate_env.py          # creates .env from .env.example with random per-deployment secrets
 ├── docker-entrypoint.sh        # runs the addon merge, then execs supervisord
 ├── supervisord.conf            # single gateway process under supervisor
@@ -264,7 +230,11 @@ what step 06 of `tests/hermes/test_sse_live.py`, `tests/openclaw/test_sse_live.p
 │   ├── openclaw/                # OpenClaw-bridge scripts (same five-script shape)
 │   ├── goose/                   # goose-bridge scripts (same five-script shape)
 │   ├── pi/                      # pi smoke, gateway, SSE, approval, and protocol scripts
-│   └── omp/                     # omp smoke, gateway, SSE, and chatbot scripts
+│   ├── omp/                     # omp smoke, gateway, SSE, and chatbot scripts
+│   ├── claude_code/             # Claude Code smoke, SSE and gateway tests
+│   └── codex/                   # Codex tests, chatbot and shared private-agent harness
+├── claude-code/                 # Claude Agent SDK sidecar and Dockerfile
+├── codex/                       # Codex App Server driver, provider adapters and Dockerfile
 ├── openclaw/                   # OpenClaw sibling build context
 │   ├── Dockerfile               # almalinux + Node.js + Python + openclaw CLI
 │   ├── docker-entrypoint.sh     # copies the mounted deploy key into ~/.ssh, fixes perms, execs CMD
@@ -294,7 +264,7 @@ what step 06 of `tests/hermes/test_sse_live.py`, `tests/openclaw/test_sse_live.p
     ├── goose-workspace/         # goose agent working dir ➜ /workspace (profile: goose)
     ├── pi-workspace/            # pi agent working dir ➜ /workspace (profile: pi)
     ├── omp-workspace/           # omp agent working dir ➜ /workspace (profile: omp)
-    └── projects/                # shared workspace folder (hermes + openclaw)
+    └── projects/                # shared by hermes, openclaw, goose, pi and omp
 ```
 
 `data/`, `logs/`, `postgres_data/`, `postgres_logs/`, `www/`, `.ssh/` (except
@@ -305,30 +275,30 @@ state and secrets.
 
 ## 🚀 Quick start
 
-For the default bundled stack (gateway + PostgreSQL + all five agent backends):
+The template starts the gateway, PostgreSQL, Hermes, OpenClaw, goose and pi.
+For a new deployment, prepare [SSH access](#-private-repos-over-ssh) and
+create `.env` once. Keep an existing deployment's secrets and database settings.
 
 ```bash
-cp .env.example .env
-
-# Fill in the required values (see "Step 1 — Configure" for the full list):
-#   JWT_SECRET_KEY, ADMIN_PASSWORD, API_SERVER_KEY, HERMES_API_KEY (= API_SERVER_KEY),
-#   HERMES_MODEL_PROVIDER + the matching provider key
-
-mkdir -p www/hermes www/projects
-
-# Set up ./.ssh first — see "Private repos over SSH" below.
-docker compose build
-docker compose up -d           # COMPOSE_PROFILES=postgres,hermes,openclaw,goose,pi is the template default (add `omp` for the omp sibling)
-
-docker compose ps              # wait for (healthy)
-curl -f http://localhost:8765/health
-
+python scripts/generate_env.py
 pip install requests
+```
+
+**Choose your stack before starting containers.** For Claude Code or Codex,
+follow the [coding agent setup](#quick-setup-for-claude-code-and-codex).
+For the template stack, [configure the providers](#step-1--configure) and run:
+
+```bash
+mkdir -p www/hermes www/projects www/goose-workspace www/pi-workspace
+docker compose up -d --build
+docker compose ps              # wait for (healthy)
+curl -f http://localhost:8775/health
 python tests/hermes/test_hello.py    # end-to-end smoke test
 ```
 
-To run **OpenClaw** instead (or as well), see
-[Using docker compose](#-using-docker-compose) — just change `COMPOSE_PROFILES`.
+The generator adds 10 to new host ports (`8775` for the gateway). The
+examples below use the unmodified template port `8765`. Substitute your
+`CONTAINER_PORT` when calling the gateway from the host.
 
 ---
 
@@ -366,8 +336,8 @@ to a public registry).
 
 ## 🚢 Using docker compose
 
-The stack has **one always-on service** and **six optional profile-gated
-siblings**:
+The base [Compose file](docker-compose.yml) defines **nine services**: the
+gateway, one optional PostgreSQL container and seven optional agent containers.
 
 | Service | Container name (default) | Always on? | Profile | Purpose |
 |---|---|---|---|---|
@@ -378,16 +348,20 @@ siblings**:
 | `goose` | `container-goose` | optional | `goose` | Bundled goose ACP server |
 | `pi` | `container-pi` | optional | `pi` | Bundled HTTP/SSE sidecar driving pi RPC processes |
 | `omp` | `container-omp` | optional | `omp` | Bundled HTTP/SSE sidecar (the same sidecar as pi, `omp` dialect) driving omp RPC processes |
+| `claude-code` | `<project>-claude-code-1` | optional | `claude-code` | Private Claude Agent SDK sidecar, port `3320` |
+| `codex` | `<project>-codex-1` | optional | `codex` | Private Codex App Server sidecar, port `3330` |
+
+Compose generates the last two container names from the project name. Use
+service names in commands, e.g. `docker compose logs claude-code codex`.
 
 PostgreSQL is the **sole** persistence backend (`db_backend=postgresql` is
 forced in the image — no DynamoDB). The bundled `postgres` service is optional
 only in the sense that you may instead point `PG_*` at an external Postgres.
 
-`hermes`, `openclaw`, `goose`, `pi`, and `omp` are independent — enable any combination; an
-unbundled bridge just needs its `*_API_URL` pointed at an external instance.
-
-The gateway `depends_on` all six siblings with `required: false`, so it
-waits for whichever profiles are active and starts anyway when they are off.
+The gateway declares all eight dependencies with `required: false`. An
+inactive profile does not prevent startup. For Claude Code and Codex, Compose
+checks sidecar health when the corresponding profile is active. An external
+sidecar needs an HTTPS `*_API_URL`, a matching secret and an enabled agent.
 
 ### ⚠️ Editing `.env` (read this first)
 
@@ -407,16 +381,14 @@ breaks authentication. Rules:
 
 ### Step 1 — Configure
 
-```bash
-cp .env.example .env
-```
-
-Then edit `.env`. The minimum you must set, regardless of bridge choice:
+Use `python scripts/generate_env.py` for a new deployment, or copy `.env.example`
+to `.env` and replace the placeholders manually. Check these settings first:
 
 | Variable | What to set |
 |---|---|
 | `JWT_SECRET_KEY` | A random string (e.g. `openssl rand -hex 32`) |
 | `ADMIN_PASSWORD` | A password for the local admin user |
+| `PG_PASSWORD` | Password for the configured PostgreSQL user |
 | `COMPOSE_PROFILES` | Which bundled siblings to start (see below) |
 
 If bundling **Hermes** (`hermes` in `COMPOSE_PROFILES`), also set:
@@ -439,14 +411,14 @@ If bundling **OpenClaw** (`openclaw` in `COMPOSE_PROFILES`), also set:
 | `OPENCLAW_API_KEY` | Bearer token — must match `gateway.auth.token` in OpenClaw's own config (see [Step 6](#step-6--openclaw-setup) below) |
 | `OLLAMA_API_KEY` | Ollama Cloud key (used when `OPENCLAW_MODEL_PROVIDER=ollama`) |
 
-**Shared OpenAI-compatible endpoint** — to point both agents at the same
+**Shared OpenAI-compatible endpoint** — to point Hermes and OpenClaw at the same
 OpenAI-compatible inference provider (vLLM, Groq, Together AI, Ollama Cloud, LM
 Studio, etc.), set `OPENAI_COMPAT_BASE_URL` / `OPENAI_COMPAT_API_KEY` /
 `OPENAI_COMPAT_MODEL` once in `.env`, then use `HERMES_MODEL_PROVIDER=openai`
 (Hermes) and `OPENCLAW_MODEL_PROVIDER=openai_compat` (OpenClaw). See `.env.example` for details.
 
-`COMPOSE_PROFILES` is the single switch for all six siblings
-(comma-separated):
+`COMPOSE_PROFILES` is a comma-separated list of services to start alongside
+the gateway. It does not control agent registration.
 
 | Value | Services started |
 |---|---|
@@ -457,15 +429,20 @@ Studio, etc.), set `OPENAI_COMPAT_BASE_URL` / `OPENAI_COMPAT_API_KEY` /
 | `COMPOSE_PROFILES=goose` | gateway + bundled goose (`goose serve`) |
 | `COMPOSE_PROFILES=pi` | gateway + bundled pi sidecar (drives `pi --mode rpc`) |
 | `COMPOSE_PROFILES=omp` | gateway + bundled omp sidecar (drives `omp --mode rpc`) |
+| `COMPOSE_PROFILES=postgres,claude-code` | gateway + PostgreSQL + Claude Code; set `A2A_CLAUDE_CODE_ENABLED=true` |
+| `COMPOSE_PROFILES=postgres,codex` | gateway + PostgreSQL + Codex; set `A2A_CODEX_ENABLED=true` |
+| `COMPOSE_PROFILES=postgres,claude-code,codex` | gateway + PostgreSQL + both private sidecars; set both enable flags |
 | `COMPOSE_PROFILES=hermes,openclaw` | gateway + Hermes + OpenClaw |
 | `COMPOSE_PROFILES=postgres,hermes` | gateway + Postgres + Hermes |
-| `COMPOSE_PROFILES=postgres,hermes,openclaw,goose,pi` | everything bundled (the `.env.example` default — add `omp` for the omp sibling) |
+| `COMPOSE_PROFILES=postgres,hermes,openclaw,goose,pi` | `.env.example` default: gateway + PostgreSQL + four agents |
+| `COMPOSE_PROFILES=postgres,hermes,openclaw,goose,pi,omp,claude-code,codex` | All nine services; configure every provider and both enable flags first |
 
 When a sibling is bundled, keep its host reference pointed at the service
 name: `PG_HOST=postgres`, `HERMES_API_URL=http://hermes:<API_SERVER_PORT>`,
 `OPENCLAW_API_URL=http://openclaw:18789`, `GOOSE_API_URL=http://goose:3284`,
-`PI_API_URL=http://pi:3300`, `OMP_API_URL=http://omp:3310`. When a sibling is
-external, point those at your own instance (e.g.
+`PI_API_URL=http://pi:3300`, `OMP_API_URL=http://omp:3310`,
+`CLAUDE_CODE_API_URL=http://claude-code:3320`, `CODEX_API_URL=http://codex:3330`.
+For external services, point the corresponding settings at your own instance (e.g.
 `PG_HOST=host.docker.internal`, `HERMES_API_URL=http://host.docker.internal:8642`).
 
 **goose secret.** `goose serve` always requires a shared secret, and
@@ -491,6 +468,9 @@ and saves it to `/data/server-secret.txt` in the `omp-data` volume
 variables and recreate the gateway.
 
 ### Step 2 — Create the bind-mount directories for whichever siblings you bundle
+
+Claude Code and Codex use private named volumes, not the project directories
+below. If they are your only agents, skip to [Step 3](#step-3--build).
 
 ```bash
 mkdir -p www/hermes www/projects www/goose-workspace www/pi-workspace www/omp-workspace
@@ -542,17 +522,24 @@ pinned pi CLI from npm (`PI_VERSION`), `omp` installs the pinned standalone
 omp release binary (`OMP_VERSION`, SHA-256 verified against the release's
 `SHA256SUMS.txt`). The build runs when the `pi` / `omp` profile is active.
 
+The `claude-code` and `codex` services build separately from
+[`claude-code/Dockerfile`](claude-code/Dockerfile) and
+[`codex/Dockerfile`](codex/Dockerfile). The gateway needs a plugin revision
+with **both** handlers. Check the [source overlay](#local-engine-source-overlay)
+if local `PYTHONPATH` settings override the installed plugin.
+
 ### Step 4 — Start the stack
 
-You can let `.env`'s `COMPOSE_PROFILES` drive which services come up, or pass
-`--profile` flags explicitly on the command line.
+Use `COMPOSE_PROFILES` in `.env` for a consistent set of services across
+commands. If you pass `--profile` explicitly, list **every** profile you
+need, including `postgres` when using the bundled database.
 
 ```bash
 # Start per .env (recommended — .env already sets COMPOSE_PROFILES):
 docker compose up -d
 
-# Or start specific profiles explicitly (adds to whatever .env selected):
-docker compose --profile postgres --profile hermes --profile openclaw --profile goose --profile omp up -d
+# Or select just PostgreSQL and the two private agents for this command:
+docker compose --profile postgres --profile claude-code --profile codex up -d
 
 # Gateway only, ignoring .env profiles:
 COMPOSE_PROFILES= docker compose up -d a2a-gateway
@@ -569,6 +556,8 @@ docker compose ps
 # container-goose      Up X seconds (healthy)   (if goose profile)
 # container-pi         Up X seconds (healthy)   (if pi profile)
 # container-omp        Up X seconds (healthy)   (if omp profile)
+# <project>-claude-code-1  Up X seconds (healthy)   (if claude-code profile)
+# <project>-codex-1        Up X seconds (healthy)   (if codex profile)
 ```
 
 Healthcheck timings: the gateway allows a 40 s `start_period` then probes
@@ -585,6 +574,10 @@ the secret from `PI_SIDECAR_SECRET_KEY` / `OMP_SIDECAR_SECRET_KEY` (or
 
 ### Step 5 — Verify
 
+For the private sidecars, `docker compose ps` reports the result of an
+authenticated `GET /health` inside each container. This checks local readiness,
+not model access. Use the [smoke tests](#test-private-agents) to verify inference.
+
 ```bash
 make health                  # curl http://localhost:8765/health  -> 200 OK
 make logs                    # tail combined logs
@@ -593,6 +586,8 @@ make status                  # supervisor process status
 ```
 
 ### Step 6 — OpenClaw setup
+
+Skip this step unless you enabled the `openclaw` profile.
 
 #### Option A — `.env`-driven first-start auto-config (recommended)
 
@@ -675,6 +670,8 @@ for an instant end-to-end check.
 | `goose` | `GOOSE_PORT` (`3284`) | `3284` | `goose serve` ACP endpoint (`/acp`, requires `X-Secret-Key`) |
 | `pi` | `PI_PORT` (`3300`) | `3300` | pi sidecar (HTTP + SSE wrapping `pi --mode rpc`, requires `X-Secret-Key`) |
 | `omp` | `OMP_PORT` (`3310`) | `3310` | omp sidecar (HTTP + SSE wrapping `omp --mode rpc`, requires `X-Secret-Key`) |
+| `claude-code` | Not published | `3320` | Private HTTP/SSE at `http://claude-code:3320` |
+| `codex` | Not published | `3330` | Private HTTP/SSE at `http://codex:3330` |
 | `postgres` | `POSTGRES_PORT` (`5432`) | `5432` | PostgreSQL |
 
 The gateway binds `GATEWAY_HOST` (`0.0.0.0`) inside the container. Host and
@@ -712,14 +709,19 @@ host-side conflict without touching the app config.
 | `./www/omp-workspace` (`OMP_WORKSPACE_FOLDER`) | `/workspace` | omp | The omp agent's working directory (`OMP_CWD`) |
 | `omp-data` volume (`OMP_DATA_FOLDER`) | `/data` | omp | Sidecar secret, omp session files, resume index |
 | `omp-agent` volume (`OMP_AGENT_DIR_FOLDER`) | `/root/.omp/agent` | omp | omp user config (`models.yml`) |
+| `claude-code-data` volume | `/state` | claude-code | Private session mappings and Claude Code history |
+| `codex-data` volume | `/state` | codex | Private session mappings and Codex threads |
+| `BEDROCK_KEY_FILE` (secret source) | `/run/secrets/bedrock_key` | claude-code, codex | Read-only bearer token file; not mounted in the gateway |
 
 The host-path rows are bind mounts, so `docker compose down -v` does not erase
 them — delete the host directories to reset state. The named volumes
 (`openclaw-data`, `goose-data`, `goose-share`, `pi-data`, `pi-agent`,
-`omp-data`, `omp-agent`) **are** removed by
+`omp-data`, `omp-agent`, `claude-code-data`, `codex-data`) **are** removed by
 `docker compose down -v`; for goose that also deletes the generated server
 secret and every goose session (A2A conversations then start fresh), and for
-pi / omp the sidecar secret and every session file.
+pi / omp the sidecar secret and every session file. Removing Claude Code or
+Codex state breaks resume even if the A2A task record survives in PostgreSQL.
+Use a fresh, dedicated volume for a change of model, region or provider.
 
 ---
 
@@ -800,7 +802,7 @@ directly from `PG_USER` / `PG_PASSWORD` / `PG_DB` above (see
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `A2A_AI_AGENT_TYPE` | `hermes` | Handler shorthand: `hermes`, `core_engine`, `openclaw`, `goose`, `pi`, `omp`, or `llm` (maps to module/class via `AGENT_TYPE_MAP`) |
+| `A2A_AI_AGENT_TYPE` | `hermes` | Fallback handler shorthand. For Claude Code and Codex, target the explicitly enabled agent ID instead of relying on fallback. |
 | `A2A_DEFAULT_AGENT_UUID` | `a2a-hermes-agent` | Agent used when a request targets none (env-var fallback for Config) |
 | `A2A_HERMES_AGENT_UUID` | `a2a-hermes-agent` | Hermes agent UUID (seeded into `a2a_agents` by `scripts/seed_agents.py`) |
 | `A2A_HERMES_AGENT_NAME` | `Hermes Agent` | Hermes agent display name |
@@ -815,9 +817,9 @@ directly from `PG_USER` / `PG_PASSWORD` / `PG_DB` above (see
 | `A2A_STREAMING_ENABLED` | `true` | Enable streaming via SSE |
 | `A2A_SHOW_REASONING` | `true` | Stream model reasoning as tagged SSE chunks (`artifact.metadata.data_format = "reasoning"`), separate from the answer. Override per agent (agent metadata `show_reasoning`) or per request (`params.metadata.show_reasoning`); see [Reasoning](#reasoning) |
 
-Config resolution priority (per-agent): **agent metadata (DB, seeded on
-startup) > setting dict > Config class (env vars above)**. All five agent
-records are auto-seeded — see
+Handler selection normally uses **agent metadata (DB) > setting dict >
+Config class (environment)**. Claude Code and Codex additionally require an
+enabled, matching deployment ID. See
 [Running several bridges side by side](#-running-several-bridges-side-by-side).
 
 ### Hermes bridge (a2a_protocol_plugin)
@@ -1011,6 +1013,36 @@ sidecar is the HTTP+SSE boundary). The transport is shared with pi
 | `OMP_DATA_FOLDER` / `OMP_AGENT_DIR_FOLDER` | `omp-data` / `omp-agent` | Volumes for sidecar state (secret, session files, resume index) / omp user config (`models.yml`) |
 | `OMP_WORKSPACE_FOLDER` | `./www/omp-workspace` | Host folder mounted at `/workspace`; shared projects are mounted separately at `/workspace/projects` using `PROJECTS_FOLDER` |
 
+### Claude Code and Codex settings
+
+The bundled profiles use Bedrock by default. The two **bridge secrets**
+authenticate the gateway to the sidecars. The **provider token** authorizes
+model calls and is mounted separately as a Docker secret. Do not paste it
+into `*_SECRET_KEY` or commit it to `.env.example`.
+
+| Setting | Template default | Purpose |
+|---|---|---|
+| `BEDROCK_REGION` | `us-east-1` | Region for both bundled agents |
+| `BEDROCK_KEY_FILE` | Empty | Absolute host path to a file containing just the Bedrock bearer token, not a CSV |
+| `A2A_CLAUDE_CODE_ENABLED` | `false` | Allow seeding and dispatch for Claude Code |
+| `A2A_CLAUDE_CODE_AGENT_UUID` | `a2a-claude-code-agent` | Registered agent ID; `agent_type` is `claude_code` |
+| `CLAUDE_CODE_API_URL` | `http://claude-code:3320` | Private sidecar address |
+| `CLAUDE_CODE_SECRET_KEY` | Empty | Required Claude Code bridge secret |
+| `CLAUDE_CODE_MODEL` | `us.anthropic.claude-sonnet-5-5` | Bedrock model or inference profile |
+| `A2A_CODEX_ENABLED` | `false` | Allow seeding and dispatch for Codex |
+| `A2A_CODEX_AGENT_UUID` | `a2a-codex-agent` | Registered agent ID; `agent_type` is `codex` |
+| `CODEX_API_URL` | `http://codex:3330` | Private sidecar address |
+| `CODEX_SECRET_KEY` | Empty | Required Codex bridge secret |
+| `CODEX_SIDE_PROVIDER` | `bedrock` | Uses the regional Mantle Responses endpoint with the shared token |
+| `CODEX_SIDE_MODEL` | `openai.gpt-6.3-astra` | Model ID for the selected provider |
+| `CODEX_SIDE_REASONING_SUMMARY` | `none` | Set `auto` to request a public summary from a compatible provider |
+
+The [Claude Code profile](claude-code/README.md) uses the Claude Agent SDK
+with Bedrock. For [other Codex providers](codex/README.md), supply the
+provider-specific environment and secret mounts in a Compose override or
+external sidecar. The base Compose file does not forward arbitrary `.env`
+entries to either sidecar. `OPENAI_COMPAT_*` does not configure these agents.
+
 ### Shared
 
 | Variable | Default | Purpose |
@@ -1053,10 +1085,12 @@ for reference fragments per engine (KGE, RFQ, MCP, AI agent core, ...).
 
 ## 🔀 Running several bridges side by side
 
-All five agent bridges (Hermes, OpenClaw, goose, pi, omp) are auto-seeded into the
-`a2a_agents` database table on container startup by `scripts/seed_agents.py`
-(a supervisor program that runs once after the gateway is healthy). The
-seeder reads the agent UUID, name, and type from `.env`:
+After the gateway becomes healthy, Supervisor runs
+[`scripts/seed_agents.py`](scripts/seed_agents.py). It registers Hermes,
+OpenClaw, goose, pi and omp independently of their profiles. It registers
+Claude Code and Codex **only when their enable flags are true**. The seeder
+also supports records outside this seven-service agent lineup, such as the
+external BanyanOS bridge.
 
 | Var | Default | Purpose |
 |---|---|---|
@@ -1075,6 +1109,8 @@ seeder reads the agent UUID, name, and type from `.env`:
 | `A2A_OMP_AGENT_UUID` | `a2a-omp-agent` | omp agent record UUID |
 | `A2A_OMP_AGENT_NAME` | `omp Agent` | omp agent display name |
 | `A2A_OMP_AGENT_TYPE` | `omp` | Agent type shorthand |
+| `A2A_CLAUDE_CODE_AGENT_UUID` | `a2a-claude-code-agent` | `claude_code` record when `A2A_CLAUDE_CODE_ENABLED=true` |
+| `A2A_CODEX_AGENT_UUID` | `a2a-codex-agent` | `codex` record when `A2A_CODEX_ENABLED=true` |
 
 The seeder uses the `insertUpdateA2aAgent` GraphQL mutation (upsert), so it's
 safe to run on every container start — existing records are updated, not
@@ -1082,6 +1118,20 @@ duplicated. The seeder stores `agent_type` in metadata, so handler
 resolution works via `AGENT_TYPE_MAP` without explicit module/class fields.
 `A2A_AI_AGENT_TYPE` / `A2A_DEFAULT_AGENT_UUID` remain as the env-var
 fallback for `a2a_protocol_plugin`'s Config (used when no DB record matches).
+
+### Routing and conversation resume
+
+Use the [agent IDs](#docker-a2a-gateway) in `params.metadata.agent_uuid`.
+Starting a container does not change the default agent. If you override
+an ID, use the new unique value in the client, tests and async allowlist.
+Disabling a private agent blocks dispatch but does not delete its database record.
+
+To continue a conversation, send the reply's `contextId` as `message.contextId`
+on the next turn. A stable `metadata.thread_uuid` is also supported. Hermes and
+OpenClaw reload stored history. The gateway maps the conversation to a backend
+session for goose, pi, omp and the core engine. For Claude Code and Codex,
+keep the same partition, authenticated actor and agent ID as well as the
+conversation ID. Use a fresh `message.messageId` for each turn.
 
 ### Project-specific agent registrations
 
@@ -1099,30 +1149,6 @@ an existing database registration. Run the project-owned setup when provisioning
 a new environment. Move any local `A2A_GOOSE_IOG_*` overrides to the Agent System
 configuration. Generic bridge registration and handler resolution stay here.
 
-With several bridges bundled, requests route by `agent_uuid`:
-
-- `agent_uuid: a2a-hermes-agent` → `HermesAgentHandler`
-- `agent_uuid: a2a-openclaw-agent` → `OpenClawAgentHandler`
-- `agent_uuid: a2a-goose-agent` → `GooseAgentHandler`
-- `agent_uuid: a2a-pi-agent` → `PiAgentHandler`
-- `agent_uuid: a2a-omp-agent` → `OmpAgentHandler`
-
-No manual GraphQL mutation is needed — all records exist after `docker compose up -d`.
-A record is seeded even when its sibling profile is off; requests to it then
-fail until its `*_API_URL` points at a reachable server.
-
-**Continuing a conversation (all bridges).** Send the reply's `contextId`
-back as `message.contextId` on the next turn — the standard A2A way. A
-client-chosen `metadata.thread_uuid` sent on every turn also works (the
-`test_chatbot.py` scripts do this), and then the reply's `contextId` is that
-`thread_uuid`. Hermes and OpenClaw reload the stored history for that
-conversation; goose and the core engine keep history themselves, and the
-gateway maps the conversation to their own session/thread per tenant
-(`Part-Id`), so the same id under another tenant starts a new conversation
-instead of resuming someone else's. The pi and omp sidecars keep the history
-in their own session file — the gateway maps the conversation key to a sidecar
-session id per tenant, exactly like the pi bridge does.
-
 ---
 
 ## 📡 Using the A2A surface
@@ -1137,10 +1163,10 @@ TOKEN=$(curl -s -X POST http://localhost:8765/auth/token \
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8765/me
 ```
 
-Tokens expire after `ACCESS_TOKEN_EXP` minutes. For long-lived automation, set
-`ADMIN_STATIC_TOKEN` in `.env` and use it directly. The claim set the test
-helpers mint is `{username, role, perm, iat}` signed HS256 with `JWT_SECRET_KEY`
-— see `mint_jwt()` in [tests/a2a_test_utils.py](tests/a2a_test_utils.py).
+Tokens expire after `ACCESS_TOKEN_EXP` minutes. Claude Code and Codex require
+an actor identity (`user_id` or `sub`). An admin token without an actor does
+not suffice. See [test authentication](#how-they-resolve-config) for the
+isolated test fallback.
 
 ### 2. Every request needs `Part-Id`
 
@@ -1191,8 +1217,9 @@ The `message/send` params shape used by the harnesses:
 | `system_prompt` | — | Per-request system prompt |
 | `conversation_history` | — | Prior turns for multi-turn context |
 
-Full worked example (Hermes agent; swap `agent_uuid` for `a2a-openclaw-agent`
-to hit OpenClaw once registered):
+For example, send a code question to Codex. To use Claude Code instead, change
+`agent_uuid` to `a2a-claude-code-agent`. Use a token with a trusted actor
+identity (`user_id` or `sub`), not an actor ID supplied in request metadata.
 
 ```bash
 curl -X POST http://localhost:8765/a2a/a2a \
@@ -1204,8 +1231,13 @@ curl -X POST http://localhost:8765/a2a/a2a \
     "id": "1",
     "method": "message/send",
     "params": {
-      "message": {"role": "ROLE_USER", "parts": [{"text": "Hello from A2A"}]},
-      "metadata": {"operation": "task_execution", "agent_uuid": "a2a-hermes-agent", "stream": false}
+      "message": {
+        "role": "ROLE_USER",
+        "messageId": "review-001",
+        "contextId": "python-review",
+        "parts": [{"text": "Why does Python return True for bool(\"false\")?"}]
+      },
+      "metadata": {"operation": "task_execution", "agent_uuid": "a2a-codex-agent", "stream": false}
     }
   }'
 ```
@@ -1237,6 +1269,19 @@ registering a second agent to reach the other bridge (see
 
 ### 6. SSE streaming
 
+For **Claude Code and Codex**, open the owner-scoped stream before sending
+`message/send`. Use the same token and `Part-Id` on both requests. Match
+`message_id` to `message.messageId` and `agent_id` to `metadata.agent_uuid`.
+For the example above, subscribe first, then send it with `stream: true`.
+If you already sent the blocking example, use a fresh message ID in both calls:
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" -H "Part-Id: default" \
+  'http://localhost:8765/a2a/a2a_sse?message_id=review-001&agent_id=a2a-codex-agent'
+```
+
+For bridges that use the partition stream:
+
 ```bash
 # Subscribe first (long-lived), then send with "stream": true from another shell
 curl -N -H "Authorization: Bearer $TOKEN" \
@@ -1244,11 +1289,9 @@ curl -N -H "Authorization: Bearer $TOKEN" \
   http://localhost:8765/a2a/a2a_sse
 ```
 
-The stream is **per partition**, not per task — every task in
-`{ep}#{Part-Id}` broadcasts to all subscribers of that partition. Order of
-operations matters: connect the listener *before* sending, or early token
-chunks are missed. `POST /{ep}/a2a_sse` sends a JSON-RPC message and pushes the
-result to connected clients in one call.
+Do not rely on a partition subscription to receive private agent events.
+`POST /{ep}/a2a_sse` sends a JSON-RPC message and pushes the result to
+eligible connected clients in one call.
 
 Responses may arrive wrapped in an API-Gateway-style envelope
 (`{"body": "<json string>"}`); `unwrap_response()` in
@@ -1266,6 +1309,8 @@ the final reply carries it separately as `metadata.reasoning`.
 | goose | `agent_thought_chunk` updates |
 | pi | `message_update` → `assistantMessageEvent.thinking_delta` (full `thinking_end` / `message_end` copies are never re-emitted) |
 | omp | `message_update` → `assistantMessageEvent.thinking_delta` (same shape as pi; the full `thinking_end` / `message_end` copies are never re-emitted) |
+| Claude Code | Text answers only; no reasoning stream |
+| Codex | Optional public summary events when `CODEX_SIDE_REASONING_SUMMARY=auto` and the provider supports them. Raw reasoning is discarded. |
 | Hermes | `reasoning.delta` events (a `reasoning.available` that only repeats the answer is dropped) |
 | OpenClaw | `delta.reasoning_content` / `delta.reasoning` — OpenClaw sends none today |
 | core engine | `rs#`-tagged frames from the LLM handler (enable with the agent's model `thinking` / `reasoning` setting) |
@@ -1277,7 +1322,7 @@ the agent over the global setting. When off, reasoning is neither streamed nor
 returned. Whether a backend produces reasoning at all is its own setting
 (e.g. Hermes `show_reasoning` / `reasoning_effort`).
 
-The test scripts print reasoning in tagged sections
+Test scripts that support `--hide-reasoning` print reasoning in tagged sections
 (`>>> REASONING START` … `<<< REASONING END`, then `>>> RESPONSE START` …
 `<<< RESPONSE END`), like `silvaengine_gateway`'s `chat_websocket.py`;
 pass `--hide-reasoning` to send `show_reasoning: false`.
@@ -1293,7 +1338,7 @@ pass `--hide-reasoning` to send `show_reasoning: false`.
 | `a2a_agents` | Agent records + per-agent handler/model metadata |
 | `a2a_tasks` | Task lifecycle + status |
 | `a2a_messages` | Message turns per task |
-| `a2a_settings` | Per-partition setting dicts |
+| `a2a_settings` | Per-partition settings and conversation-to-session mappings |
 
 Because the names are unprefixed, **do not share `PG_DB` with another module
 that uses the same names.**
@@ -1410,7 +1455,9 @@ tests/
 ├── openclaw/              # same five scripts, OpenClaw bridge
 ├── goose/                 # same five scripts, goose bridge
 ├── pi/                    # same five scripts + the P1 protocol spike, pi bridge
-└── omp/                   # same five scripts + the omp protocol spike, omp bridge
+├── omp/                   # same five scripts + the omp protocol spike, omp bridge
+├── claude_code/           # text, owner-scoped SSE, resume and async completion
+└── codex/                 # private-agent harness, Codex tests and chatbot
 ```
 
 Each script resolves `.env` from the repo root regardless of your current
@@ -1452,6 +1499,8 @@ pip install requests
 | [tests/omp/test_sse_live.py](tests/omp/test_sse_live.py) | omp | E2E suite | 7 checks: the Hermes SSE checks plus a direct sidecar SSE prompt and a reasoning check |
 | [tests/omp/test_chatbot.py](tests/omp/test_chatbot.py) | omp | interactive | REPL against the A2A surface with live SSE streaming |
 | [tests/omp/test_spike_protocol.py](tests/omp/test_spike_protocol.py) | omp | O1 spike | Drives the sidecar directly (health, sessions, prompts, thinking, tool call, 409/followUp, abort, resume) and captures a transcript (`--out`); the acceptance evidence for the pinned omp version |
+| [tests/claude_code/](tests/claude_code/) | Claude Code | smoke + E2E | `test_hello.py`, `test_hello_sse.py`, `test_gateway_live.py` |
+| [tests/codex/](tests/codex/) | Codex | smoke + E2E + interactive | Same three scripts plus `test_sse_live.py` and `test_chatbot.py` |
 | [tests/a2a_test_utils.py](tests/a2a_test_utils.py) | all | library | Shared helpers — not run directly |
 
 
@@ -1461,7 +1510,6 @@ python tests/openclaw/test_hello.py
 python tests/goose/test_hello.py
 python tests/pi/test_hello.py
 python tests/omp/test_hello.py
-# ...and so on for whichever bridge(s) you have bundled
 ```
 
 All non-interactive scripts print PASS/FAIL per step and **exit non-zero on
@@ -1470,7 +1518,41 @@ failure**, so they work as CI gates.
 For immediate-return A2A tasks, result recovery, SSE reconnect, deadlines, and
 cross-bridge Docker acceptance, see the [long-running task test plan](docs/LONG_RUNNING_TASKS_TEST_PLAN.md).
 
+### Test private agents
+
+Run only the commands for enabled agents, using a test partition and an
+authenticated actor. These scripts contact the **gateway**, not host ports
+`3320` or `3330`. Each live turn can incur provider charges.
+
+```bash
+python tests/claude_code/test_hello.py --token "$TOKEN"
+python tests/claude_code/test_hello_sse.py --token "$TOKEN"
+python tests/codex/test_hello.py --token "$TOKEN"
+python tests/codex/test_hello_sse.py --token "$TOKEN"
+```
+
+The full gateway suites also verify two-turn recall and immediate-return
+task completion. Enable async execution for the test agents in `.env` first.
+Use the actual IDs if you customized them, and preserve any existing entries
+in the allowlist.
+
+```dotenv
+A2A_ASYNC_TASKS_ENABLED=true
+A2A_ASYNC_AGENT_ALLOWLIST=a2a-claude-code-agent,a2a-codex-agent
+```
+
+```bash
+docker compose up -d --no-deps --force-recreate a2a-gateway
+# Wait for gateway health and seeding before running the suites.
+python tests/claude_code/test_gateway_live.py --token "$TOKEN"
+python tests/codex/test_gateway_live.py --token "$TOKEN"
+```
+
 ### Flags
+
+Flags vary by script. Use `--help` for the supported subset. The Claude Code
+and Codex harnesses accept `--gateway-url`, `--endpoint-id`, `--part-id`,
+`--agent-uuid`, `--token` and `--prompt`.
 
 | Flag | Scripts | Purpose |
 |---|---|---|
@@ -1483,7 +1565,7 @@ cross-bridge Docker acceptance, see the [long-running task test plan](docs/LONG_
 | `--token` | all | Use a pre-minted JWT instead of resolving one |
 | `--endpoint-id` | all | Default `a2a` |
 | `--part-id` | all | Default `default` |
-| `--agent-uuid` | all | Default `$A2A_DEFAULT_AGENT_UUID` — pass explicitly when testing the non-default bridge (see [side by side](#-running-several-bridges-side-by-side)) |
+| `--agent-uuid` | all | Override the bridge's [configured agent ID](#-running-several-bridges-side-by-side) |
 | `--prompt` | all but chatbot | Override the test prompt |
 | `--no-health` | hello, hello_sse, sse_live, chatbot | Skip the pre-flight health probes |
 | `--timeout` | hello (300), hello_sse (200), sse_live (200) | Seconds to wait for a reply |
@@ -1495,7 +1577,10 @@ cross-bridge Docker acceptance, see the [long-running task test plan](docs/LONG_
 ### How they resolve config
 
 - **Gateway URL** — `http://127.0.0.1:$CONTAINER_PORT`.
-- **Token** — `--token` → `ADMIN_STATIC_TOKEN` → an HS256 JWT minted from
+- **Claude Code and Codex** — supply an actor JWT with `--token`. Without
+  that override, the harness uses `JWT_SECRET_KEY` to mint an actor token.
+  Use this fallback only in an isolated test environment.
+- **Other bridges** — `--token` → `ADMIN_STATIC_TOKEN` → an HS256 JWT minted from
   `JWT_SECRET_KEY` with stdlib HMAC. A non-HS256 `JWT_ALGORITHM` is not
   supported by the minter; pass `--token` or set `ADMIN_STATIC_TOKEN`.
 - **Hermes / OpenClaw / goose / omp URL** — `HERMES_API_URL` /
@@ -1540,6 +1625,7 @@ docker compose logs -f openclaw
 docker compose logs -f goose
 docker compose logs -f pi
 docker compose logs -f omp
+docker compose logs -f claude-code codex
 docker compose logs -f postgres
 
 # Full clean rebuild (drops volumes + dangling images):
@@ -1577,6 +1663,10 @@ docker compose up -d          # initialize_tables=1 recreates tables + RLS
 
 ## 🔒 Security notes
 
+- **Keep Claude Code and Codex private.** Neither sidecar publishes a host port
+  or mounts `PROJECTS_FOLDER`. Send requests through the authenticated gateway.
+  Treat `/state` volumes as sensitive conversation data and keep the Bedrock
+  token file outside the repository and all project mounts.
 - **Change the defaults.** `JWT_SECRET_KEY=change-me-in-production`,
   `ADMIN_PASSWORD=change-me`, and `PG_PASSWORD=silvaengine` (also the
   bundled Postgres bootstrap password) in `.env.example` are placeholders,
@@ -1640,8 +1730,10 @@ docker compose up -d          # initialize_tables=1 recreates tables + RLS
 - **`GATEWAY_WORKERS > 1` breaks streaming and rate limiting** unless shared
   backends and sticky sessions are configured — task state, rate counters, and
   the SSE registry are per-process.
-- **SSE is per-partition, not per-task.** All subscribers of `{ep}#{Part-Id}`
-  see every task's events for that partition.
+- **Claude Code and Codex are text-only.** Include the relevant code in the
+  prompt. File attachments, repository edits and approval dialogs are not
+  supported. Use the [owner-scoped SSE subscription](#6-sse-streaming) for
+  live output; a partition-only listener is not sufficient.
 - **Compose `env_file` does not strip inline comments** — see the warning in
   [Editing `.env`](#️-editing-env-read-this-first). The test scripts' own loader
   *does*, so a bad line can pass a test and still break the container.
@@ -1694,7 +1786,11 @@ docker compose up -d          # initialize_tables=1 recreates tables + RLS
 | Bundled OpenClaw not starting | Ensure `COMPOSE_PROFILES` includes `openclaw`, and that `www/openclaw` + `www/projects` exist. |
 | Bundled Postgres not starting | Ensure `COMPOSE_PROFILES` includes `postgres` and `PG_HOST=postgres`. |
 | Bundled pi / omp not starting | Ensure `COMPOSE_PROFILES` includes `pi` (or `omp`), and that `www/pi-workspace` (or `www/omp-workspace`) exists. Both share the `./pi` image — the `omp` profile builds the variant with `AGENT_DIALECT=omp`. |
-| Gateway can't reach `postgres` / `hermes` / `openclaw` / `goose` / `pi` / `omp` by name | Those hostnames only resolve when the matching profile is active. Otherwise point `PG_HOST` / `HERMES_API_URL` / `OPENCLAW_API_URL` / `GOOSE_API_URL` / `PI_API_URL` / `OMP_API_URL` at `host.docker.internal` or a real host. |
+| Claude Code or Codex missing from `docker compose ps` | Check `docker compose config --services` for `claude-code` or `codex`. Enable flags alone do not start services. Update `COMPOSE_PROFILES` and run `docker compose up -d --build`. |
+| Container healthy but agent unavailable | Check the matching `A2A_*_ENABLED` flag, configured agent ID, actor token and `logs/seed-agents.log`. Recreate the gateway after changing `.env`. Confirm the loaded plugin includes the handler. |
+| Private sidecar fails at startup | Inspect `docker compose logs claude-code codex`. Verify distinct nonempty bridge secrets, a readable `BEDROCK_KEY_FILE` and a state volume matching the selected model and region. |
+| Claude Code or Codex smoke test passes but gateway suite fails | Verify the [async allowlist](#test-private-agents), actor identity and scoped SSE parameters. For provider errors, check model access in `BEDROCK_REGION`. |
+| Gateway can't resolve a Compose service name | Verify that the profile is active and the containers share a network. For external services, configure `PG_HOST` or the relevant `*_API_URL`. External Claude Code and Codex sidecars require HTTPS. |
 | Test script can't resolve host `hermes` / `openclaw` / `goose` / `omp` | Expected — pass `--hermes-url http://127.0.0.1:8642` / `--openclaw-url http://127.0.0.1:18789` / `--goose-url http://127.0.0.1:3284` / `--omp-url http://127.0.0.1:3310`, or let the helper auto-swap in the host-published port. |
 | `relation "a2a_tasks" does not exist` | Set `initialize_tables=1` and restart the gateway. |
 | Port already in use | Change `CONTAINER_PORT` (gateway), `HERMES_GATEWAY_PORT` / `HERMES_DASHBOARD_PORT` (hermes), `OPENCLAW_PORT` (openclaw), `GOOSE_PORT` (goose), `PI_PORT` (pi), `OMP_PORT` (omp), or `POSTGRES_PORT` in `.env`. |

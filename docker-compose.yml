@@ -1,14 +1,8 @@
 # =============================================================================
 # docker-a2a-gateway
 # =============================================================================
-# A SilvaEngine Gateway image exposing ONLY the native A2A protocol surface
-# (a2a_protocol_plugin), bridging A2A tasks to a Hermes Agent API Server and/or
-# an OpenClaw Gateway. Consolidates what were previously two separate images
-# (docker-a2a-hermes-agent-gateway, docker-a2a-openclaw-gateway) — the A2A
-# gateway image is identical either way; only which sibling agent(s) you
-# bundle changes.
-#
-# Six services:
+# One gateway, optional bundled PostgreSQL and seven independent agent profiles.
+# Choose services with COMPOSE_PROFILES and route requests by agent_uuid.
 #   - a2a-gateway (always on)  — the SilvaEngine Gateway, A2A-only routes.
 #   - postgres    (optional)   — PostgreSQL persistence backend. Enabled via
 #                                the `postgres` compose profile.
@@ -19,21 +13,25 @@
 #                                OpenAI-compatible API the gateway can bridge
 #                                to. Enabled via the `openclaw` compose
 #                                profile.
+#   - goose       (optional)   — goose serve over ACP, profile `goose`.
 #   - pi          (optional)   — pi (pi.dev, coding agent) via a Node sidecar
 #                                driving `pi --mode rpc` child processes over
 #                                stdin/stdout JSONL (pi has no network server;
 #                                see ./pi/README.md). Enabled via the `pi`
 #                                compose profile.
-#   - omp          (optional)   — omp (oh-my-pi, coding agent) via the SAME
+#   - omp         (optional)   — omp (oh-my-pi, coding agent) via the SAME
 #                                Node sidecar as pi, in its `omp` dialect:
 #                                it drives `omp --mode rpc` child processes
 #                                over stdin/stdout JSONL. Enabled via the
 #                                `omp` compose profile.
 #
-# `hermes` and `openclaw` are independent options: enable one, the other,
-# both, or neither (and point *_API_URL at an external instance instead).
-# Per-agent routing uses agent metadata in PostgreSQL: each bridge is reached
-# by its own agent_uuid (seeded by scripts/seed_agents.py). See .env.example.
+#   - claude-code (optional)   — private Claude Agent SDK sidecar, profile
+#                                `claude-code`, A2A_CLAUDE_CODE_ENABLED=true.
+#   - codex       (optional)   — private Codex App Server sidecar, profile
+#                                `codex`, A2A_CODEX_ENABLED=true.
+#
+# The two private sidecars share a Bedrock token file, not a bridge secret.
+# Their enable flags control seeding and dispatch separately from startup.
 # =============================================================================
 
 services:
@@ -661,10 +659,8 @@ secrets:
   bedrock_key:
     file: ${BEDROCK_KEY_FILE:-./claude-code/empty-key}
 
-# A single default bridge network lets the gateway reach the `hermes` /
-# `openclaw` / `goose` / `pi` / `omp` services by name (http://hermes:8642,
-# http://openclaw:18789, http://goose:3284, http://pi:3300, http://omp:3310)
-# when their respective profiles are active.
+# The gateway reaches active profiles by service name on the default network.
+# claude-code:3320 and codex:3330 have no published host ports.
 
 volumes:
   claude-code-data:

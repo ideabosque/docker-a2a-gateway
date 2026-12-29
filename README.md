@@ -725,7 +725,8 @@ host-side conflict without touching the app config.
 The host-path rows are bind mounts, so `docker compose down -v` does not erase
 them — delete the host directories to reset state. The named volumes
 (`openclaw-data`, `goose-data`, `goose-share`, `pi-data`, `pi-agent`,
-`omp-data`, `omp-agent`, `claude-code-data`, `codex-data`) **are** removed by
+`omp-data`, `omp-agent`, `claude-code-data`, `codex-data`,
+`agentic-neo4j-data`, `agentic-qdrant-data`) **are** removed by
 `docker compose down -v`; for goose that also deletes the generated server
 secret and every goose session (A2A conversations then start fresh), and for
 pi / omp the sidecar secret and every session file. Removing Claude Code or

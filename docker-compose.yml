@@ -1,7 +1,7 @@
 # =============================================================================
 # docker-a2a-gateway
 # =============================================================================
-# One gateway, optional bundled PostgreSQL and seven independent agent profiles.
+# One gateway, optional bundled PostgreSQL, Neo4j and Qdrant, and seven independent agent profiles.
 # Choose services with COMPOSE_PROFILES and route requests by agent_uuid.
 #   - a2a-gateway (always on)  — the SilvaEngine Gateway, A2A-only routes.
 #   - postgres    (optional)   — PostgreSQL persistence backend. Enabled via

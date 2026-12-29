@@ -1,7 +1,7 @@
 # =============================================================================
 # docker-a2a-gateway
 # =============================================================================
-# One gateway, optional bundled PostgreSQL and seven independent agent profiles.
+# One gateway, optional bundled PostgreSQL, Neo4j and Qdrant, and seven independent agent profiles.
 # Choose services with COMPOSE_PROFILES and route requests by agent_uuid.
 #   - a2a-gateway (always on)  — the SilvaEngine Gateway, A2A-only routes.
 #   - postgres    (optional)   — PostgreSQL persistence backend. Enabled via
@@ -24,6 +24,12 @@
 #                                it drives `omp --mode rpc` child processes
 #                                over stdin/stdout JSONL. Enabled via the
 #                                `omp` compose profile.
+#   - neo4j       (optional)   — Neo4j graph store, sibling container. The
+#                                gateway does not query it. Enabled via the
+#                                `neo4j` compose profile.
+#   - qdrant      (optional)   — Qdrant vector store, sibling container. The
+#                                gateway does not query it. Enabled via the
+#                                `qdrant` compose profile.
 #
 #   - claude-code (optional)   — private Claude Agent SDK sidecar, profile
 #                                `claude-code`, A2A_CLAUDE_CODE_ENABLED=true.
@@ -35,6 +41,29 @@
 # =============================================================================
 
 services:
+  neo4j:
+    image: neo4j:${AGENTIC_NEO4J_VERSION:-2026.11.0}
+    profiles: ["neo4j"]
+    environment:
+      NEO4J_AUTH: neo4j/${AGENTIC_NEO4J_PASSWORD:-local-dev-password}
+    ports:
+      - "127.0.0.1:${AGENTIC_NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${AGENTIC_NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - agentic-neo4j-data:/data
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:${AGENTIC_QDRANT_VERSION:-v1.21.0}
+    profiles: ["qdrant"]
+    environment:
+      QDRANT__SERVICE__API_KEY: ${AGENTIC_QDRANT_API_KEY:-local-dev-api-key}
+    ports:
+      - "127.0.0.1:${AGENTIC_QDRANT_HTTP_PORT:-6333}:6333"
+      - "127.0.0.1:${AGENTIC_QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - agentic-qdrant-data:/qdrant/storage
+    restart: unless-stopped
   # ── A2A Gateway (always on) ───────────────────────────────────────────────
   a2a-gateway:
     build:
@@ -663,6 +692,8 @@ secrets:
 # claude-code:3320 and codex:3330 have no published host ports.
 
 volumes:
+  agentic-neo4j-data:
+  agentic-qdrant-data:
   claude-code-data:
   codex-data:
   postgres-data:

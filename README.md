@@ -40,6 +40,7 @@ gateway, daemon and plugin dependencies.
 - [Using docker compose](#-using-docker-compose)
 - [Ports](#-ports)
 - [Volumes & persisted state](#-volumes--persisted-state)
+- [Optional Neo4j and Qdrant stores](#optional-neo4j-and-qdrant-stores)
 - [Configuration reference](#️-configuration-reference)
 - [Claude Code and Codex settings](#claude-code-and-codex-settings)
 - [Adding more engine modules later](#-adding-more-engine-modules-later)
@@ -429,6 +430,8 @@ the gateway. It does not control agent registration.
 | `COMPOSE_PROFILES=goose` | gateway + bundled goose (`goose serve`) |
 | `COMPOSE_PROFILES=pi` | gateway + bundled pi sidecar (drives `pi --mode rpc`) |
 | `COMPOSE_PROFILES=omp` | gateway + bundled omp sidecar (drives `omp --mode rpc`) |
+| `COMPOSE_PROFILES=neo4j` | gateway + bundled Neo4j (graph store) |
+| `COMPOSE_PROFILES=qdrant` | gateway + bundled Qdrant (vector store) |
 | `COMPOSE_PROFILES=postgres,claude-code` | gateway + PostgreSQL + Claude Code; set `A2A_CLAUDE_CODE_ENABLED=true` |
 | `COMPOSE_PROFILES=postgres,codex` | gateway + PostgreSQL + Codex; set `A2A_CODEX_ENABLED=true` |
 | `COMPOSE_PROFILES=postgres,claude-code,codex` | gateway + PostgreSQL + both private sidecars; set both enable flags |
@@ -673,6 +676,10 @@ for an instant end-to-end check.
 | `claude-code` | Not published | `3320` | Private HTTP/SSE at `http://claude-code:3320` |
 | `codex` | Not published | `3330` | Private HTTP/SSE at `http://codex:3330` |
 | `postgres` | `POSTGRES_PORT` (`5432`) | `5432` | PostgreSQL |
+| `neo4j` | `AGENTIC_NEO4J_HTTP_PORT` (`7474`) | `7474` | Neo4j HTTP browser/API |
+| `neo4j` | `AGENTIC_NEO4J_BOLT_PORT` (`7687`) | `7687` | Neo4j Bolt protocol |
+| `qdrant` | `AGENTIC_QDRANT_HTTP_PORT` (`6333`) | `6333` | Qdrant REST API |
+| `qdrant` | `AGENTIC_QDRANT_GRPC_PORT` (`6334`) | `6334` | Qdrant gRPC API |
 
 The gateway binds `GATEWAY_HOST` (`0.0.0.0`) inside the container. Host and
 container ports are independent — change `CONTAINER_PORT` alone to resolve a
@@ -711,17 +718,54 @@ host-side conflict without touching the app config.
 | `omp-agent` volume (`OMP_AGENT_DIR_FOLDER`) | `/root/.omp/agent` | omp | omp user config (`models.yml`) |
 | `claude-code-data` volume | `/state` | claude-code | Private session mappings and Claude Code history |
 | `codex-data` volume | `/state` | codex | Private session mappings and Codex threads |
+| `agentic-neo4j-data` volume | `/data` | neo4j | Neo4j graph data |
+| `agentic-qdrant-data` volume | `/qdrant/storage` | qdrant | Qdrant vector data |
 | `BEDROCK_KEY_FILE` (secret source) | `/run/secrets/bedrock_key` | claude-code, codex | Read-only bearer token file; not mounted in the gateway |
 
 The host-path rows are bind mounts, so `docker compose down -v` does not erase
 them — delete the host directories to reset state. The named volumes
 (`openclaw-data`, `goose-data`, `goose-share`, `pi-data`, `pi-agent`,
-`omp-data`, `omp-agent`, `claude-code-data`, `codex-data`) **are** removed by
+`omp-data`, `omp-agent`, `claude-code-data`, `codex-data`,
+`agentic-neo4j-data`, `agentic-qdrant-data`) **are** removed by
 `docker compose down -v`; for goose that also deletes the generated server
 secret and every goose session (A2A conversations then start fresh), and for
 pi / omp the sidecar secret and every session file. Removing Claude Code or
 Codex state breaks resume even if the A2A task record survives in PostgreSQL.
 Use a fresh, dedicated volume for a change of model, region or provider.
+
+---
+
+## Optional Neo4j and Qdrant stores
+
+Two optional profiles add a graph store and a vector store. The gateway itself
+does not query either store, and each store stays off until you select its
+profile. Set `AGENTIC_QDRANT_API_KEY` in `.env` before any shared use. For
+Neo4j, set `AGENTIC_NEO4J_PASSWORD` before the first start, because Neo4j
+reads the password from the environment only when its data directory is first
+created. The Compose defaults are for local development only.
+
+```bash
+# Neo4j only:
+docker compose --profile neo4j up -d neo4j
+# Qdrant only:
+docker compose --profile qdrant up -d qdrant
+# Both stores:
+docker compose --profile neo4j --profile qdrant up -d neo4j qdrant
+```
+
+| Service | Inside the Compose network | On this machine |
+|---|---|---|
+| `neo4j` | `bolt://neo4j:7687` | `bolt://127.0.0.1:7687` and `http://127.0.0.1:7474`. `AGENTIC_NEO4J_BOLT_PORT` and `AGENTIC_NEO4J_HTTP_PORT` set the two ports. |
+| `qdrant` | `http://qdrant:6333` | `http://127.0.0.1:6333` and gRPC at `127.0.0.1:6334`. `AGENTIC_QDRANT_HTTP_PORT` and `AGENTIC_QDRANT_GRPC_PORT` set the two ports. |
+
+Host ports bind to `127.0.0.1` only, so other machines cannot reach the stores.
+
+Neo4j keeps its data in the named volume `agentic-neo4j-data` and Qdrant in
+`agentic-qdrant-data`. `docker compose down -v` deletes both volumes and the
+data in them, along with every other named volume in this project. Examples
+include `claude-code-data`, `codex-data`, and `goose-data`. See
+`Volumes & persisted state` for the full list. Never run it on a stack whose
+data you want to keep.
 
 ---
 

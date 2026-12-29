@@ -24,6 +24,12 @@
 #                                it drives `omp --mode rpc` child processes
 #                                over stdin/stdout JSONL. Enabled via the
 #                                `omp` compose profile.
+#   - neo4j       (optional)   — Neo4j graph store, sibling container. The
+#                                gateway does not query it. Enabled via the
+#                                `neo4j` compose profile.
+#   - qdrant      (optional)   — Qdrant vector store, sibling container. The
+#                                gateway does not query it. Enabled via the
+#                                `qdrant` compose profile.
 #
 #   - claude-code (optional)   — private Claude Agent SDK sidecar, profile
 #                                `claude-code`, A2A_CLAUDE_CODE_ENABLED=true.
